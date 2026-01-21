@@ -1,0 +1,8 @@
+accelerate==1.7.0
+huggingface-hub==0.33.0
+numpy==1.26.4
+peft==0.15.2
+tokenizers==0.21.1
+torch==2.2.0
+transformers==4.51.3
+trl==0.18.2

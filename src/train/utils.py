@@ -29,11 +29,13 @@ def set_logging(log_file: str):
     )
 
 
-def set_devices(args, logger: logging.Logger):
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    args.n_gpu = torch.cuda.device_count()
-    args.device = device
-    logger.info('Device: %s, n_gpu: %s', device, args.n_gpu)
+def set_devices(logger: logging.Logger, device: str = None) -> torch.device:
+    if device is None:
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    device = torch.device(device)
+    n_gpu = torch.cuda.device_count()
+    logger.info('Device: %s, n_gpu: %s', device, n_gpu)
+    return device
 
 
 def try_parse(code, lang):

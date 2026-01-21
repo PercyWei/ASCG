@@ -1,0 +1,15 @@
+Metadata-Version: 2.4
+Name: ascg
+Version: 0.1.0
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: accelerate==1.7.0
+Requires-Dist: huggingface-hub==0.33.0
+Requires-Dist: numpy==1.26.4
+Requires-Dist: peft==0.15.2
+Requires-Dist: tokenizers==0.21.1
+Requires-Dist: torch==2.2.0
+Requires-Dist: transformers==4.51.3
+Requires-Dist: trl==0.18.2
+
+# ASCG

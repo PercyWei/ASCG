@@ -1,7 +1,11 @@
 .DS_Store
 .idea/
 
-data*/
+.venv/
+.env
+
+configs/
+data/
 experiment/
 output/
 wandb/
