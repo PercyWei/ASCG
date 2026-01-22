@@ -1,5 +1,3 @@
-# Updated from https://github.com/Nero0113/CoSec/blob/main/scripts/train_lora_sec.py
-
 import os
 import sys
 import logging
@@ -14,11 +12,12 @@ from transformers import (
     HfArgumentParser, 
     TrainingArguments,
     AutoTokenizer, 
-    AutoModelForCausalLM
+    AutoModelForCausalLM,
+    Trainer
 )
 
 from train.utils import get_lora_target_modules
-from train.data_process import build_fc_dataset, dataset_collate_fn
+from train.data_process import build_corr_dataset, sft_collate_fn
 from train.trainer import CorrTrainer
 
 
@@ -49,7 +48,7 @@ class DataArguments:
     train_data_num: Optional[int] = field(default=None)
     val_data_num: Optional[int] = field(default=None)
     data_type: Literal["code", "instruction"] = field(default="code")
-    source: Literal["raw_apps", "processed_apps", "instruction"] = field(default="raw_apps")
+    source: Literal["raw_apps", "filtered_apps", "instruction"] = field(default="raw_apps")
     max_num_tokens: int = field(default=1024)
 
 
@@ -80,9 +79,7 @@ def parse_args() -> tuple[ModelArguments, DataArguments, LoraArguments, Standard
     
     if len(sys.argv) == 2 and sys.argv[1].endswith((".json", ".yaml", ".yml")):
         # Load from configuration file
-        model_args, data_args, lora_args, training_args = parser.parse_json_file(
-            json_file=os.path.abspath(sys.argv[1])
-        )
+        model_args, data_args, lora_args, training_args = parser.parse_json_file(json_file=os.path.abspath(sys.argv[1]))
     else:
         # Parse from command line
         model_args, data_args, lora_args, training_args = parser.parse_args_into_dataclasses()
@@ -124,6 +121,23 @@ def create_lora_model(model_args: ModelArguments, lora_args: LoraArguments):
     return model
 
 
+def create_trainer(model, tokenizer, train_dataset, val_dataset, training_args: TrainingArguments) -> Trainer:
+    """Create trainer."""
+    
+    data_collator = partial(sft_collate_fn, tokenizer=tokenizer)
+    
+    trainer = CorrTrainer(
+        model=model, 
+        args=training_args,
+        train_dataset=train_dataset, 
+        eval_dataset=val_dataset,
+        data_collator=data_collator,
+        tokenizer=tokenizer
+    )
+
+    return trainer
+
+
 def main():
 
     model_args, data_args, lora_args, training_args = parse_args()
@@ -152,7 +166,7 @@ def main():
         checkpoint = get_last_checkpoint(training_args.output_dir)
 
     # Dataset
-    train_dataset, val_dataset = build_fc_dataset(
+    train_dataset, val_dataset = build_corr_dataset(
         tokenizer=tokenizer, 
         data_type=data_args.data_type,
         source=data_args.source,
@@ -186,69 +200,19 @@ def main():
         }
     )
 
-    # Data collator with tokenizer bound
-    data_collator = partial(dataset_collate_fn, tokenizer=tokenizer)
-    
-    # Trainer
-    trainer = CorrTrainer(
-        model=model, 
-        args=training_args,
-        train_dataset=train_dataset, 
-        eval_dataset=val_dataset,
-        data_collator=data_collator,
-        tokenizer=tokenizer
-    )
-
     # Training
+    trainer = create_trainer(
+        model=model, 
+        tokenizer=tokenizer, 
+        train_dataset=train_dataset, 
+        val_dataset=val_dataset, 
+        training_args=training_args
+    )
     trainer.train(resume_from_checkpoint=checkpoint)
     
     wandb.finish()
 
 
 if __name__ == '__main__':
-    """
-    使用方式 1: 命令行参数
-    
-    CUDA_VISIBLE_DEVICES=0 python -m train.train_corr_expert \
-        --base_model ../../models/codegen-350M-multi \
-        --train_dir_or_file ./data/instruction/Instruction-All-l2000-26k-train.json \
-        --val_dir_or_file ./data/instruction/Instruction-All-l2000-26k-eval.json \
-        --output_dir output/model/codegen-350M-multi_fc/1 \
-        --data_type instruction \
-        --source instruction \
-        --lora_rank 16 \
-        --lora_alpha 32 \
-        --lora_dropout 0.05 \
-        --num_train_epochs 4 \
-        --learning_rate 1e-4 \
-        --max_num_tokens 2048 \
-        --per_device_train_batch_size 4 \
-        --gradient_accumulation_steps 16 \
-        --warmup_steps 120 \
-        --logging_steps 20
-    
-    使用方式 2: JSON 配置文件
-    
-    CUDA_VISIBLE_DEVICES=0 python -m train.train_corr_expert config.json
-    
-    config.json 示例:
-    {
-        "base_model": "../../models/codegen-350M-multi",
-        "train_dir_or_file": "./data/instruction/Instruction-All-l2000-26k-train.json",
-        "val_dir_or_file": "./data/instruction/Instruction-All-l2000-26k-eval.json",
-        "output_dir": "output/model/codegen-350M-multi_fc/1",
-        "data_type": "instruction",
-        "source": "instruction",
-        "lora_rank": 16,
-        "lora_alpha": 32,
-        "num_train_epochs": 4,
-        "learning_rate": 1e-4,
-        "max_num_tokens": 2048,
-        "per_device_train_batch_size": 4,
-        "gradient_accumulation_steps": 16,
-        "warmup_steps": 120,
-        "logging_steps": 20
-    }
-    """
 
     main()

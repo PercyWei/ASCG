@@ -61,7 +61,7 @@ def token_weighted_loss(loss_type: str, inputs: torch.Tensor, targets: torch.Ten
 
 class SecTrainer(Trainer):
     """
-    Security-aware Trainer that combines LM loss with KL divergence loss.
+    Security Expert Trainer that combines LM loss with KL divergence loss.
     
     This trainer inherits from transformers.Trainer and overrides compute_loss to implement a custom training objective:
     - LM Loss: Cross-entropy on security-focused tokens (weighted by `weights`)
@@ -141,10 +141,9 @@ class SecTrainer(Trainer):
 
 class CorrTrainer(Trainer):
     """
-    Functional Correctness Trainer that uses weighted cross-entropy loss.
+    Correctness Expert Trainer that uses weighted cross-entropy loss.
     
-    This trainer inherits from transformers.Trainer and overrides compute_loss to implement
-    a token-weighted cross-entropy loss for code generation training.
+    This trainer inherits from transformers.Trainer and overrides compute_loss to implement a weighted cross-entropy loss.
     
     Args:
         *args, **kwargs: Arguments passed to transformers.Trainer.

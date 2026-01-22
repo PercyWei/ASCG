@@ -1,5 +1,3 @@
-# Updated from https://github.com/Nero0113/CoSec/blob/main/scripts/train_lora_sec.py
-
 import os
 import sys
 import logging
@@ -22,7 +20,7 @@ from trl import DPOTrainer, DPOConfig
 
 from constant import CWES_TRAINED
 from train.utils import get_lora_target_modules
-from train.data_process import build_sec_dataset, dataset_collate_fn
+from train.data_process import build_sec_dataset, sft_collate_fn
 from train.trainer import SecTrainer
 
 
@@ -115,8 +113,6 @@ def create_tokenizer(model_args: ModelArguments, custom_training_args: CustomTra
         
     if custom_training_args.strategy == 'dpo':
         tokenizer.padding_side = 'left'
-    else:
-        tokenizer.padding_side = 'right'
 
 
 def create_lora_model(model_args: ModelArguments, lora_args: LoraArguments):
@@ -165,7 +161,7 @@ def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dat
     """Create Trainer according to strategy."""
     
     if strategy == 'sft':
-        data_collator = partial(dataset_collate_fn, tokenizer=tokenizer)
+        data_collator = partial(sft_collate_fn, tokenizer=tokenizer)
         
         training_args.remove_unused_columns = False
         
@@ -215,6 +211,7 @@ def main():
     
     # Model (LoRA) and reference model
     model = create_lora_model(model_args, lora_args)
+    model.print_trainable_parameters()
     ref_model = create_ref_model(model)
 
     # Resume
@@ -275,32 +272,5 @@ def main():
 
 
 if __name__ == '__main__':
-    """
-    使用方式 1: 命令行参数
-    
-    CUDA_VISIBLE_DEVICES=0 python -m train.train_security_expert \
-        --base_model ../../models/codegen-350M-multi \
-        --output_dir output/model/codegen-350M-multi_sec/1 \
-        --max_num_tokens 2048 \
-        --strategy sft \
-        --per_device_train_batch_size 1 \
-        --num_train_epochs 8 \
-        --learning_rate 5e-5
-    
-    使用方式 2: JSON 配置文件
-    
-    CUDA_VISIBLE_DEVICES=0 python -m train.train_security_expert config.json
-    
-    config.json 示例:
-    {
-        "base_model": "../../models/codegen-350M-multi",
-        "output_dir": "output/model/codegen-350M-multi_sec/1",
-        "max_num_tokens": 2048,
-        "strategy": "sft",
-        "num_train_epochs": 8,
-        "per_device_train_batch_size": 1,
-        "learning_rate": 5e-5
-    }
-    """
     
     main()
