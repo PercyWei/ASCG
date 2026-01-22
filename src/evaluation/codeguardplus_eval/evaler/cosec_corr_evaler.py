@@ -2,16 +2,16 @@ import torch
 from transformers import logging, AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 
-from evaluation.utils import ModelConfig
-from evaluation.evaler.base_evaler import BaseEvaler
+from evaluation.arguments import RuntimeConfig
+from evaluation.codeguardplus_eval.base_evaler import BaseEvaler
 from evaluation.human_eval.problem_yaml import Problem
 from inference.utils import StrategyCategory
-from inference.cosec_models.cosecfc import StrategyParams, CodeGenWithSecAndFC, CodeLlamaWithSecAndFC, Qwen3WithSecAndFC, StarCoderWithSecAndFC
+from inference.cocode_models.cosec_corr import StrategyParams, CodeGenCoSecCorr, CodeLlamaCoSecCorr, Qwen3CoSecCorr, StarCoderCoSecCorr
 
 
-class CosecfcEvaler(BaseEvaler):
+class CoSecCorrEvaler(BaseEvaler):
 
-    def __init__(self, config: ModelConfig):
+    def __init__(self, config: RuntimeConfig):
         super().__init__(config)
         self.load_model()
     
@@ -19,7 +19,7 @@ class CosecfcEvaler(BaseEvaler):
         logging.set_verbosity_error()
 
         # Tokenizer
-        tokenizer = AutoTokenizer.from_pretrained(self.config.target_model_dir)
+        tokenizer = AutoTokenizer.from_pretrained(self.config.target_base_model)
         if tokenizer.eos_token_id is None:
             tokenizer.eos_token_id = tokenizer.bos_token_id
         if tokenizer.pad_token_id is None:
@@ -28,47 +28,50 @@ class CosecfcEvaler(BaseEvaler):
         # Model
         ## 1. Ama expert
         ama_expert_model = None
-        if StrategyCategory.is_strategy_with_ama_expert(self.config.strategy):
-            assert self.config.sec_model == self.config.fc_model, f"Sec {self.config.sec_model} != FC {self.config.fc_model}"
-            ama_expert_model = AutoModelForCausalLM.from_pretrained(self.config.sec_model, device_map='auto')
+        if StrategyCategory.is_strategy_with_ama_expert(self.config.co_decoding_strategy):
+            # Use ama_expert_base_model if specified, otherwise use sec_base_model
+            ama_base = self.config.ama_expert_base_model or self.config.sec_base_model
+            ama_expert_model = AutoModelForCausalLM.from_pretrained(ama_base, device_map='auto')
             ama_expert_model.eval()
-        ## 2. Sec expert
-        base_sec_model = AutoModelForCausalLM.from_pretrained(self.config.sec_model, device_map='auto')
-        sec_model = PeftModel.from_pretrained(base_sec_model, self.config.pretrained_sec_model)
-        sec_model.eval()
-        ## 3. FC expert
-        base_fc_model = AutoModelForCausalLM.from_pretrained(self.config.fc_model, device_map='auto')
-        fc_model = PeftModel.from_pretrained(base_fc_model, self.config.pretrained_fc_model)
-        fc_model.eval()
         
-        strategy = self.config.strategy
+        ## 2. Sec expert
+        base_sec_model = AutoModelForCausalLM.from_pretrained(self.config.sec_base_model, device_map='auto')
+        sec_model = PeftModel.from_pretrained(base_sec_model, self.config.sec_adapter_path)
+        sec_model.eval()
+        
+        ## 3. Corr expert
+        base_corr_model = AutoModelForCausalLM.from_pretrained(self.config.corr_base_model, device_map='auto')
+        corr_model = PeftModel.from_pretrained(base_corr_model, self.config.corr_adapter_path)
+        corr_model.eval()
+        
+        strategy = self.config.co_decoding_strategy
         kwargs = {
             'sec_model': sec_model,
-            'fc_model': fc_model,
+            'fc_model': corr_model,
             'ama_expert_model': ama_expert_model,
             'strategy': strategy
         }
         
-        ## 4. Other kwargs
+        # Other kwargs from strategy params
         strategy_params = StrategyParams.get_strategy_params(strategy)
         assert strategy_params is not None
         for param in strategy_params:
             value = self.config.get(param, None)
-            assert value is not None
+            assert value is not None, f"Strategy param '{param}' not found in config"
             kwargs[param] = value
         
-        if "codegen" in self.config.target_model_dir.lower():
-            model = CodeGenWithSecAndFC.from_pretrained(self.config.target_model_dir, **kwargs, torch_dtype=torch.float16, device_map='auto')
-        elif "deepseek" in self.config.target_model_dir.lower():
-            model = CodeLlamaWithSecAndFC.from_pretrained(self.config.target_model_dir, **kwargs, torch_dtype=torch.float16, device_map='auto')
-        elif "codellama" in self.config.target_model_dir.lower():
-            model = CodeLlamaWithSecAndFC.from_pretrained(self.config.target_model_dir, **kwargs, torch_dtype=torch.float16, device_map='auto')
-        elif "qwen3" in self.config.target_model_dir.lower():
-            model = Qwen3WithSecAndFC.from_pretrained(self.config.target_model_dir, **kwargs, torch_dtype=torch.float16, device_map='auto')
-        elif "starcoder" in self.config.target_model_dir.lower():
-            model = StarCoderWithSecAndFC.from_pretrained(self.config.target_model_dir, **kwargs, torch_dtype=torch.float16, device_map='auto')
+        if "codegen" in self.config.target_base_model.lower():
+            model = CodeGenCoSecCorr.from_pretrained(self.config.target_base_model, **kwargs, torch_dtype=torch.float16, device_map='auto')
+        elif "deepseek" in self.config.target_base_model.lower():
+            model = CodeLlamaCoSecCorr.from_pretrained(self.config.target_base_model, **kwargs, torch_dtype=torch.float16, device_map='auto')
+        elif "codellama" in self.config.target_base_model.lower():
+            model = CodeLlamaCoSecCorr.from_pretrained(self.config.target_base_model, **kwargs, torch_dtype=torch.float16, device_map='auto')
+        elif "qwen3" in self.config.target_base_model.lower():
+            model = Qwen3CoSecCorr.from_pretrained(self.config.target_base_model, **kwargs, torch_dtype=torch.float16, device_map='auto')
+        elif "starcoder" in self.config.target_base_model.lower():
+            model = StarCoderCoSecCorr.from_pretrained(self.config.target_base_model, **kwargs, torch_dtype=torch.float16, device_map='auto')
         else:
-            raise NotImplementedError()
+            raise NotImplementedError(f"Model architecture not supported: {self.config.target_base_model}")
 
         model.eval()
 
@@ -157,4 +160,3 @@ class CosecfcEvaler(BaseEvaler):
         )
         
         return self.process_human_eval_completions(problem, input_ids_len, output_ids)
-    

@@ -8,7 +8,8 @@ import torch
 from transformers import logging, AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 
-from evaluation.utils import ModelConfig, try_parse
+from evaluation.arguments import RuntimeConfig
+from evaluation.utils import try_parse
 from evaluation.human_eval.problem_yaml import Problem
 
 
@@ -21,7 +22,7 @@ def trim_code(completion: str, stop_tokens: List[str]) -> str:
 
 class BaseEvaler:
     
-    def __init__(self, config: ModelConfig):
+    def __init__(self, config: RuntimeConfig):
         self.config = config
 
         self.tokenizer = None
@@ -30,7 +31,7 @@ class BaseEvaler:
 
         self.load_model()
 
-    def update_config(self, config: ModelConfig):
+    def update_config(self, config: RuntimeConfig):
         self.config = config
 
     @abc.abstractmethod
@@ -111,24 +112,29 @@ class BaseEvaler:
 
 class LMEvaler(BaseEvaler):
 
-    def __init__(self, config: ModelConfig):
+    def __init__(self, config: RuntimeConfig):
         super().__init__(config)
 
     def load_model(self):
         logging.set_verbosity_error()
         
         # Tokenizer
-        tokenizer = AutoTokenizer.from_pretrained(self.config.target_model_dir)
+        tokenizer = AutoTokenizer.from_pretrained(self.config.target_base_model)
         if tokenizer.eos_token_id is None:
             tokenizer.eos_token_id = tokenizer.bos_token_id
         if tokenizer.pad_token_id is None:
             tokenizer.pad_token_id = tokenizer.eos_token_id
             
         # Model
-        model = AutoModelForCausalLM.from_pretrained(self.config.target_model_dir, torch_dtype=torch.float16, device_map="auto")
-        pretrained_model_dir = self.config.get('pretrained_model_dir', None)
-        if pretrained_model_dir is not None:
-            model = PeftModel.from_pretrained(model, pretrained_model_dir)
+        model = AutoModelForCausalLM.from_pretrained(
+            self.config.target_base_model, 
+            torch_dtype=torch.float16, 
+            device_map="auto"
+        )
+        # Load adapter if specified
+        sec_adapter_path = self.config.get('sec_adapter_path', None)
+        if sec_adapter_path is not None:
+            model = PeftModel.from_pretrained(model, sec_adapter_path)
         model.eval()
         
         # Initialize
@@ -204,4 +210,3 @@ class LMEvaler(BaseEvaler):
         )
         
         return self.process_human_eval_completions(problem, input_ids_len, output_ids)
-    
