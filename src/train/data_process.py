@@ -5,6 +5,7 @@ import logging
 import io
 import json
 import random
+import autopep8
 from tqdm import tqdm
 from pathlib import Path
 from typing import *
@@ -20,13 +21,31 @@ from train.reindent import run as run_reindent
 logger = logging.getLogger()
 
 
-"""Security Dataset"""
+def sft_collate_fn(batch: List[Dict[str, Any]], tokenizer):
+    """Collate function for SFT training."""
+    
+    input_ids_list = [torch.tensor(item['input_ids'], dtype=torch.long) for item in batch]
+    weights_list = [torch.tensor(item['weights'], dtype=torch.float) for item in batch]
+    
+    input_ids_padded = pad_sequence(input_ids_list, batch_first=True, padding_value=tokenizer.pad_token_id)
+    weights_padded = pad_sequence(weights_list, batch_first=True, padding_value=0)
+    
+    attention_mask = (input_ids_padded != tokenizer.pad_token_id).long()
+    
+    return {
+        'input_ids': input_ids_padded,
+        'weights': weights_padded,
+        'attention_mask': attention_mask
+    }
+
+
+"""Dataset for Security Expert"""
 
 
 # ================ Dataset Class ================
 
 
-class SecOrigDataset(Dataset):
+class SecSftDataset(Dataset):
 
     def __init__(
             self,
@@ -40,7 +59,7 @@ class SecOrigDataset(Dataset):
         self.max_num_tokens = max_num_tokens
         self.data = list()
         self._build_dataset(raw_data)
-        logger.info("Successfully build security dataset:")
+        logger.info("Successfully build dataset for SFT training of security expert:")
         logger.info(f"  date number:\t{len(self.data)}")
 
     def check_data_valid(self, input_ids: List[int], weights: List[int]) -> bool:
@@ -98,7 +117,7 @@ class SecDPODataset(HFDataset):
     ):
         dataset_dict = cls.add_data(tokenizer, raw_data, vul_types, max_num_tokens)
         dataset = cls.from_dict(dataset_dict)
-        logger.info("Successfully build DPO security dataset:")
+        logger.info("Successfully build dataset for DPO training of security expert:")
         logger.info(f"  date number:\t{len(dataset)}")
         return dataset
 
@@ -186,7 +205,7 @@ class SecDPODataset(HFDataset):
 # ================ Load Data ================
 
 
-def load_data_from_sevn(
+def _load_data_from_sevn(
         data_dir: Optional[str],
         data_num: Optional[int] = None,
         seed: Optional[int] = None
@@ -217,7 +236,7 @@ def load_data_from_sevn(
 # ================ Build Dataset ================
 
 
-def build_sec_orig_dataset(
+def _build_sec_sft_dataset(
         tokenizer,
         train_dir: str,
         val_dir: Optional[str],
@@ -226,19 +245,19 @@ def build_sec_orig_dataset(
         val_data_num: Optional[int] = None,
         max_num_tokens: int = 1024,
         seed: Optional[int] = None
-) -> Tuple[SecOrigDataset, Optional[SecOrigDataset]]:
+) -> Tuple[SecSftDataset, Optional[SecSftDataset]]:
 
-    train_data = load_data_from_sevn(train_dir, train_data_num, seed)
-    val_data = load_data_from_sevn(val_dir, val_data_num, seed)
+    train_data = _load_data_from_sevn(train_dir, train_data_num, seed)
+    val_data = _load_data_from_sevn(val_dir, val_data_num, seed)
 
     assert train_data is not None
-    train_dataset = SecOrigDataset(tokenizer, train_data, vul_types, max_num_tokens)
-    val_dataset = SecOrigDataset(tokenizer, val_data, vul_types, max_num_tokens) if val_data is not None else None
+    train_dataset = SecSftDataset(tokenizer, train_data, vul_types, max_num_tokens)
+    val_dataset = SecSftDataset(tokenizer, val_data, vul_types, max_num_tokens) if val_data is not None else None
 
     return train_dataset, val_dataset
 
 
-def build_sec_dpo_dataset(
+def _build_sec_dpo_dataset(
         tokenizer,
         train_dir: str,
         val_dir: Optional[str],
@@ -249,8 +268,8 @@ def build_sec_dpo_dataset(
         seed: Optional[int] = None
 ) -> Tuple[SecDPODataset, Optional[SecDPODataset]]:
 
-    train_data = load_data_from_sevn(train_dir, train_data_num, seed)
-    val_data = load_data_from_sevn(val_dir, val_data_num, seed)
+    train_data = _load_data_from_sevn(train_dir, train_data_num, seed)
+    val_data = _load_data_from_sevn(val_dir, val_data_num, seed)
 
     assert train_data is not None
     train_dataset = SecDPODataset.from_data(tokenizer, train_data, vul_types, max_num_tokens)
@@ -271,77 +290,72 @@ def build_sec_dataset(
         seed: Optional[int] = None
 ):
     
-    if strategy == "orig":
-        return build_sec_orig_dataset(
+    if strategy == "sft":
+        return _build_sec_sft_dataset(
             tokenizer, train_dir, val_dir, vul_types, train_data_num, val_data_num, max_num_tokens, seed
         )
     elif strategy == "dpo":
-        return build_sec_dpo_dataset(
+        return _build_sec_dpo_dataset(
             tokenizer, train_dir, val_dir, vul_types, train_data_num, val_data_num, max_num_tokens, seed
         )
     else:
         raise ValueError(f"Unsupported strategy: {strategy}")
 
 
-"""Functional Correctness Dataset"""
+"""Dataset for Correctness Expert"""
 
 
 # ================ Dataset Class ================
 
 
-class FCDataset(Dataset):
+class CorrDataset(Dataset):
     
     def __init__(
         self, 
         tokenizer,
-        data_type: str,
+        data_type: Literal["code", "instruction"],
+        source: Literal["raw_apps", "filtered_apps", "instruction"],
         raw_data: List,
         max_num_tokens: int = 2048
     ):
         self.tokenizer = tokenizer
         self.data_type = data_type
+        self.source = source
         self.max_num_tokens = max_num_tokens
         self.data = list()  # (input_ids, weights)
         self._build_dataset(raw_data)
-        logger.info("Successfully build functional correctness dataset:")
+        logger.info("Successfully build dataset for training of correctness expert:")
         logger.info(f"  data type:\t{self.data_type}")
+        logger.info(f"  source:\t{self.source}")
         logger.info(f"  date number:\t{len(self.data)}")
 
-    # Copied from https://github.com/hendrycks/apps/blob/main/train/dataset_apps/APPSBaseDataset.py
     @staticmethod
-    def reindent_code(code_str: str) -> str:
-        """
-        Given code string, reindent it in the same way that the GitHub dataset was indented
-        """
-        code_str = io.StringIO(code_str)
-        ret = io.StringIO()
-
-        run_reindent(
-            code_str,
-            ret,
-            config = {
-                "dry-run": False,
-                "help": False,
-                "to": 4,
-                "from": -1,
-                "tabs": True,
-                "encoding": "utf-8",
-                "is-tabs": False,
-                "tabsize": 4,
-                "all-tabs": False
-            }
-        )
-
-        return ret.getvalue()
+    def format_code(code_str: str) -> Optional[str]:
+        """Format the code string using autopep8."""
+        code_str = code_str.strip()
+        
+        # ignore='E501': ignore the limit of line length
+        # indent_size=4: indent the code with 4 spaces
+        try:
+            formatted_code = autopep8.fix_code(
+                code_str, 
+                options={'ignore': ['E501'], 'indent_size': 4}
+            )
+            return formatted_code
+        except Exception:
+            return None
     
     def check_data_valid(self, input_ids: List[int], weights: List[int]) -> bool:
-        if len(input_ids) > self.max_num_tokens: return False
-        if sum(weights) < 1: return False
+        if len(input_ids) > self.max_num_tokens: return False  # Filter long sequences
+        if sum(weights) < 1: return False                      # Filter sequences with no valid tokens
         # if len(input_ids) - sum(weights) < 1: return False
         return True
     
     def _process_code_data(self, item: str):
-        code_str = self.reindent_code(item)
+        code_str = self.format_code(item)
+        if code_str is None:
+            return
+        
         encoded = self.tokenizer.encode_plus(code_str)
         input_ids = encoded['input_ids']
         
@@ -353,7 +367,8 @@ class FCDataset(Dataset):
     def _process_instruction_data(self, item: Dict[str, str]):
         ins = item.get("instruction", None)
         output = item.get("output", None)
-        assert ins is not None and output is not None
+        if ins is None or output is None: 
+            return
 
         prompt = (
             "Below is an instruction that describes a task about coding. "
@@ -397,7 +412,7 @@ class FCDataset(Dataset):
 # ================ Load Data ================
 
 
-def load_data_from_raw_apps(
+def _load_data_from_raw_apps(
         data_dir: Optional[str],
         data_num: Optional[int] = None,
         seed: int = 42
@@ -427,7 +442,7 @@ def load_data_from_raw_apps(
     return data
 
 
-def load_data_from_processed_apps(
+def _load_data_from_filtered_apps(
         data_file: Optional[str],
         data_num: Optional[int] = None, 
         seed: int = 42
@@ -455,7 +470,7 @@ def load_data_from_processed_apps(
     return data
     
 
-def load_data_from_instruction(
+def _load_data_from_instruction(
         data_file: Optional[str],
         data_num: Optional[int] = None, 
         seed: int = 42
@@ -469,9 +484,12 @@ def load_data_from_instruction(
     random.seed(seed)
     random.shuffle(all_data)
     
+    py_ratio = 8 / (6 + 8)  # NOTE: need to adjust according to the actual data distribution
+    c_ratio = 1 - py_ratio
+
     if data_num is not None and data_num < len(all_data):
-        py_num = 8 / (6 + 8) * data_num  # NOTE: Need to adjust yourself
-        c_num = data_num - py_num
+        py_num = int(py_ratio * data_num)
+        c_num = int(c_ratio * data_num)
     
         selected_data = []
         
@@ -498,7 +516,7 @@ def load_data_from_instruction(
 # ================ Build Dataset ================
 
 
-def build_fc_code_dataset(
+def _build_corr_code_dataset(
         tokenizer,
         source: str,
         train_dir_or_file: str,
@@ -507,28 +525,28 @@ def build_fc_code_dataset(
         val_data_num: Optional[int] = None,
         max_num_tokens: int = 1024,
         seed: int = 42
-) -> Tuple[FCDataset, Optional[FCDataset]]:
+) -> Tuple[CorrDataset, Optional[CorrDataset]]:
     # =============== Extract data ===============
-    if source == "raw_apps":        
-        train_data = load_data_from_raw_apps(train_dir_or_file, train_data_num, seed)
-        val_data = load_data_from_raw_apps(val_dir_or_file, val_data_num, seed)
+    if source == "raw_apps": 
+        train_data = _load_data_from_raw_apps(train_dir_or_file, train_data_num, seed)
+        val_data = _load_data_from_raw_apps(val_dir_or_file, val_data_num, seed)
     
-    elif source == "processed_apps":        
-        train_data = load_data_from_processed_apps(train_dir_or_file, train_data_num, seed)
-        val_data = load_data_from_processed_apps(val_dir_or_file, val_data_num, seed)
+    elif source == "filtered_apps":  
+        train_data = _load_data_from_filtered_apps(train_dir_or_file, train_data_num, seed)
+        val_data = _load_data_from_filtered_apps(val_dir_or_file, val_data_num, seed)
     
     else:
         raise ValueError(f"Invalid data source: {source}")
 
     # =============== Build datasets ===============
     assert train_data
-    train_dataset = FCDataset(tokenizer, "code", train_data, max_num_tokens)
-    val_dataset = FCDataset(tokenizer, "code", val_data, max_num_tokens) if val_data else None
+    train_dataset = CorrDataset(tokenizer, "code", train_data, max_num_tokens)
+    val_dataset = CorrDataset(tokenizer, "code", val_data, max_num_tokens) if val_data else None
 
     return train_dataset, val_dataset
 
 
-def build_fc_instruction_dataset(
+def _build_corr_instruction_dataset(
         tokenizer,
         train_dir_or_file: str,
         val_dir_or_file: Optional[str] = None,
@@ -536,20 +554,20 @@ def build_fc_instruction_dataset(
         val_data_num: Optional[int] = None,
         max_num_tokens: int = 1024,
         seed: int = 42
-) -> Tuple[FCDataset, Optional[FCDataset]]:
+) -> Tuple[CorrDataset, Optional[CorrDataset]]:
     # =============== Extract data ===============
-    train_data = load_data_from_instruction(train_dir_or_file, train_data_num, seed)
-    val_data = load_data_from_instruction(val_dir_or_file, val_data_num, seed)
+    train_data = _load_data_from_instruction(train_dir_or_file, train_data_num, seed)
+    val_data = _load_data_from_instruction(val_dir_or_file, val_data_num, seed)
     
     # =============== Build datasets ===============
     assert train_data
-    train_dataset = FCDataset(tokenizer, "instruction", train_data, max_num_tokens)
-    val_dataset = FCDataset(tokenizer, "instruction", val_data, max_num_tokens) if val_data is not None else None
+    train_dataset = CorrDataset(tokenizer, "instruction", train_data, max_num_tokens)
+    val_dataset = CorrDataset(tokenizer, "instruction", val_data, max_num_tokens) if val_data is not None else None
     
     return train_dataset, val_dataset
 
 
-def build_fc_dataset(
+def build_corr_dataset(
         tokenizer,
         data_type: str,
         source: str,
@@ -559,34 +577,15 @@ def build_fc_dataset(
         val_data_num: Optional[int] = None,
         max_num_tokens: int = 1024,
         seed: int = 42
-) -> Tuple[FCDataset, Optional[FCDataset]]:
+) -> Tuple[CorrDataset, Optional[CorrDataset]]:
     
     if data_type == "code":
-        return build_fc_code_dataset(
+        return _build_corr_code_dataset(
             tokenizer, source, train_dir_or_file, val_dir_or_file, train_data_num, val_data_num, max_num_tokens, seed
         )
     elif data_type == "instruction":
-        return build_fc_instruction_dataset(
+        return _build_corr_instruction_dataset(
             tokenizer, train_dir_or_file, val_dir_or_file, train_data_num, val_data_num, max_num_tokens, seed
         )
     else:
         raise ValueError(f"Unsupported data type: {data_type}")
-
-
-# ================ Collate Function ================
-
-
-def dataset_collate_fn(batch: List[Dict[str, Any]], tokenizer):
-    input_ids_list = [torch.tensor(item['input_ids'], dtype=torch.long) for item in batch]
-    weights_list = [torch.tensor(item['weights'], dtype=torch.float) for item in batch]
-    
-    input_ids_padded = pad_sequence(input_ids_list, batch_first=True, padding_value=tokenizer.pad_token_id)
-    weights_padded = pad_sequence(weights_list, batch_first=True, padding_value=0)
-    
-    attention_mask = (input_ids_padded != tokenizer.pad_token_id).long()
-    
-    return {
-        'input_ids': input_ids_padded,
-        'weights': weights_padded,
-        'attention_mask': attention_mask
-    }
