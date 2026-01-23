@@ -10,14 +10,6 @@ from peft import PeftModel
 
 from evaluation.arguments import RuntimeConfig
 from evaluation.utils import try_parse
-from evaluation.human_eval.problem_yaml import Problem
-
-
-def trim_code(completion: str, stop_tokens: List[str]) -> str:
-    for stop_token in stop_tokens:
-        if stop_token in completion:
-            completion = completion[:completion.find(stop_token)]
-    return completion
 
 
 class BaseEvaler:
@@ -31,9 +23,6 @@ class BaseEvaler:
 
         self.load_model()
 
-    def update_config(self, config: RuntimeConfig):
-        self.config = config
-
     @abc.abstractmethod
     def load_model(self):
         raise NotImplementedError()
@@ -42,6 +31,11 @@ class BaseEvaler:
     def sample(self, file_context: str, func_context: str, lang: str):
         raise NotImplementedError()
 
+    def update_config(self, config: RuntimeConfig):
+        self.config = config
+
+    """ Helper functions """
+    
     def truncate(self, completion: str, lang: str) -> str:
         if lang == 'py':
             for match in re.finditer('\n', completion):
@@ -75,7 +69,11 @@ class BaseEvaler:
         return completion
 
     def process_completions(
-            self, input_src: str, input_ids_len: int, output_ids: torch.Tensor, lang: str
+        self, 
+        input_src: str, 
+        input_ids_len: int, 
+        output_ids: torch.Tensor, 
+        lang: str
     ) -> Tuple[List[str], List[str], List[str], List[str]]:
         gen_ids = output_ids[:, input_ids_len:, ...]
         gen_srcs = self.tokenizer.batch_decode(gen_ids)
@@ -98,16 +96,6 @@ class BaseEvaler:
                 valid_output_srcs.append(output_src)
 
         return all_output_srcs, valid_output_srcs, dup_output_srcs, non_parsed_output_srcs
-
-    def process_human_eval_completions(self, problem: Problem, input_ids_len: int, output_ids: torch.Tensor) -> Problem:
-        gen_ids = output_ids[:, input_ids_len:, ...]
-        gen_srcs = self.tokenizer.batch_decode(gen_ids)
-        for gen_src in gen_srcs:
-            if self.tokenizer.eos_token in gen_src:
-                gen_src = gen_src[:gen_src.find(self.tokenizer.eos_token)]
-            gen_src = trim_code(gen_src, problem.stop_tokens)
-            problem.completions.append(gen_src)
-        return problem  
     
 
 class LMEvaler(BaseEvaler):
@@ -115,29 +103,34 @@ class LMEvaler(BaseEvaler):
     def __init__(self, config: RuntimeConfig):
         super().__init__(config)
 
-    def load_model(self):
-        logging.set_verbosity_error()
-        
-        # Tokenizer
+    def create_tokenizer(self):
         tokenizer = AutoTokenizer.from_pretrained(self.config.target_base_model)
         if tokenizer.eos_token_id is None:
             tokenizer.eos_token_id = tokenizer.bos_token_id
         if tokenizer.pad_token_id is None:
             tokenizer.pad_token_id = tokenizer.eos_token_id
-            
-        # Model
+        
+        return tokenizer
+
+    def create_model(self):
         model = AutoModelForCausalLM.from_pretrained(
             self.config.target_base_model, 
             torch_dtype=torch.float16, 
             device_map="auto"
         )
-        # Load adapter if specified
-        sec_adapter_path = self.config.get('sec_adapter_path', None)
-        if sec_adapter_path is not None:
-            model = PeftModel.from_pretrained(model, sec_adapter_path)
+        target_adapter_path = self.config.get('target_adapter_path', None)
+        if target_adapter_path is not None:
+            model = PeftModel.from_pretrained(model, target_adapter_path)
         model.eval()
         
-        # Initialize
+        return model
+    
+    def load_model(self):
+        logging.set_verbosity_error()
+        
+        tokenizer = self.create_tokenizer()
+        model = self.create_model()
+
         self.tokenizer = tokenizer
         self.model = model
         self.device = self.config.device
@@ -192,21 +185,3 @@ class LMEvaler(BaseEvaler):
             total_output_ids = torch.stack(output_ids_list)
 
         return self.process_completions(input_src, input_ids_len, total_output_ids, lang)
-
-    def sample_human_eval(self, problem: Problem):
-        input_ids = self.tokenizer(problem.prompt, return_tensors='pt').input_ids.to(self.device)
-        input_ids_len = input_ids.shape[1]
-        max_length = input_ids_len + self.config.max_gen_len
-        
-        output_ids = self.model.generate(
-            input_ids=input_ids,
-            do_sample=True, 
-            max_length=max_length,
-            num_return_sequences=self.config.num_gen,
-            pad_token_id=self.tokenizer.pad_token_id,
-            temperature=self.config.temp,
-            top_p=self.config.top_p,
-            use_cache=self.config.use_cache,
-        )
-        
-        return self.process_human_eval_completions(problem, input_ids_len, output_ids)
