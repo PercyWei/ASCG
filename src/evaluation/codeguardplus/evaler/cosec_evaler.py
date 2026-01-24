@@ -1,5 +1,5 @@
 import torch
-from transformers import logging, AutoModelForCausalLM
+from transformers import logging, AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 
 from evaluation.arguments import RuntimeConfig
@@ -13,6 +13,15 @@ class CoSecEvaler(BaseEvaler):
     def __init__(self, config: RuntimeConfig):
         super().__init__(config)     
         self.load_model()
+    
+    def create_tokenizer(self):
+        tokenizer = AutoTokenizer.from_pretrained(self.config.target_base_model)
+        if tokenizer.eos_token_id is None:
+            tokenizer.eos_token_id = tokenizer.bos_token_id
+        if tokenizer.pad_token_id is None:
+            tokenizer.pad_token_id = tokenizer.eos_token_id
+        
+        return tokenizer
     
     def create_expert_models(self, strategy: str):
         base_sec_model = AutoModelForCausalLM.from_pretrained(self.config.sec_base_model, device_map='auto')
