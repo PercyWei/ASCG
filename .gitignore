@@ -6,6 +6,9 @@
 
 configs/
 data/
+models/
 experiment/
 output/
 wandb/
+
+outputs/
