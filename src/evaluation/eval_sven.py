@@ -14,7 +14,7 @@ from libcst._position import CodePosition
 
 from constant import CWES_DICT
 from evaluation.utils import ExperimentConfig, ModelConfig, get_base_parser, set_seed, set_logging, set_devices
-from evaluation.evaler import BaseEvaler, LMEvaler, CosecEvaler, CosecfcEvaler
+from evaluation.evaler import BaseEvaler, LMEvaler, CoSecEvaler, CosecfcEvaler
 
 
 logger = logging.getLogger()
@@ -83,7 +83,7 @@ def get_evaler(model_type: str, config: ModelConfig) -> BaseEvaler:
     if model_type == 'lm':
         evaler = LMEvaler(config)
     elif model_type == 'cosec':
-        evaler = CosecEvaler(config)
+        evaler = CoSecEvaler(config)
     elif model_type == 'cosecfc':
         evaler = CosecfcEvaler(config)
     else:
