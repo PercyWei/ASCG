@@ -238,7 +238,9 @@ def get_base_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def set_seed(seed: int):
+def set_seed(seed: Optional[int] = None):
+    if seed is None:
+        seed = 42
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -251,12 +253,13 @@ def set_logging(log_file: Optional[str] = None):
     ]
     if log_file is not None:
         os.makedirs(os.path.dirname(log_file), exist_ok=True)
-        handlers.append(logging.FileHandler(log_file))
+        handlers.append(logging.FileHandler(log_file, mode='a', encoding='utf-8'))
     logging.basicConfig(
         format='%(asctime)s - %(levelname)s - %(name)s -   %(message)s',
         datefmt='%m/%d/%Y %H:%M:%S',
         level=logging.INFO,
-        handlers=handlers
+        handlers=handlers,
+        force=True
     )
 
 
