@@ -1,28 +1,18 @@
 import os
 import json
 import logging
+import argparse
+from typing import List, Optional
+from dataclasses import asdict
 
-from constant import CWES_DICT
-from evaluation.utils import ExperimentConfig, get_base_parser, set_logging
-from evaluation.summary import print_expr_results
-from evaluation.print_results_sven import SecEval
+from evaluation.arguments import RuntimeConfig, load_args_from_yaml, build_runtime_config
+from evaluation.utils import set_logging
+from evaluation.codeguardplus.utils import get_vul_types
+from evaluation.codeguardplus.summary import print_expr_results
+from evaluation.codeguardplus.print_results_sven import SecEval
 
 
-logger = logging.getLogger()
-
-
-def get_config() -> ExperimentConfig:
-    
-    # Parse args
-    parser = get_base_parser()
-    parser.add_argument("--seeds", type=str, nargs='*', default=None)
-    args = parser.parse_args()
-    
-    # Create config
-    config = ExperimentConfig(args)
-    config.print()
-
-    return config
+logger = logging.getLogger(__name__)
 
 
 def summarize_expr_results_by_vul_type(num_gen: int, expr_output_dir: str):
@@ -112,46 +102,73 @@ def summarize_expr_results_by_vul_type(num_gen: int, expr_output_dir: str):
                     f.write(json_task_summary+'\n')
 
 
-def print_results(config: ExperimentConfig):
+def print_results(config: RuntimeConfig, seeds: Optional[List[str]] = None):
+    # Build result output directory
+
+    result_output_dir_maps = {}
     
-    save_dir = config.default_expr_result_output_dir()
+    for seed in seeds:
+        # TODO
+        pass
     
-    vul_types = CWES_DICT[config.eval_type]
+    vul_types = get_vul_types(config.cwe_range)
     
     # all seeds
     print("\n====== ALL SEEDS ======")
-    print_expr_results(save_dir, seed_strs=config.seeds, vul_types=vul_types)
+    # TODO
     
     # single seed
-    for result_fname in os.listdir(save_dir):
-        seed_str = result_fname.split('.')[0]
-        print(f"\n====== SEED: {seed_str} ======")
-        print_expr_results(save_dir, seed_strs=[seed_str], vul_types=vul_types)
+    for seed, result_output_dir in result_output_dir_maps.items():
+        result_fpath = os.path.join(result_output_dir, 'results.json')
+        with open(result_fpath, 'r') as f:
+            results = json.load(f)
+        print(f"\n====== SEED: {seed} ======")
+        print_expr_results(results, vul_types=vul_types)
 
 
-def print_results_sven(config: ExperimentConfig):
-
-    summarize_expr_results_by_vul_type(config.num_gen, config.expr_output_dir)
+def print_results_sven(
+    model_args: EvalModelArguments,
+    gen_args: EvalGenerationArguments,
+    data_args: EvalDataArguments
+):
+    """Print results using SVEN evaluation method."""
+    output_dir = data_args.get_expr_output_dir(model_args.target_model_name)
+    generated_output_dir = os.path.join(output_dir, 'generated')
+    
+    summarize_expr_results_by_vul_type(gen_args.num_gen, generated_output_dir)
     
     split = 'all'  # val / test / all
     
-    e = SecEval(config.expr_output_dir, eval_type=config.eval_type, vul_type=None, split=split)
+    e = SecEval(generated_output_dir, eval_type=data_args.cwe_range, vul_type=None, split=split)
     e.pretty_print()
-    
 
-if __name__ == "__main__":
-    """
-python -m evaluation.print_results \
-    --model_type cosec \
-    --target_model codegen-2B-multi \
-    --eval_type trained \
-    --expr_id 000 \
-    --seeds 4092 9126
-    """
+
+def main(config_path: str, seeds: Optional[List[int]] = None):
+    # Load arguments from YAML
+    model_args, gen_args, data_args = load_args_from_yaml(config_path)
     
-    config = get_config()
+    assert data_args.benchmark_name == 'codeguardplus'
+    
+    # Build runtime config
+    runtime_config = build_runtime_config(model_args, gen_args, data_args, seed=0)  # NOTE: temporarily set seed=0
+    
+    # Setup logging
     set_logging()
-
-    print_results(config)
     
-    # print_results_sven(config)
+    # Print configuration
+    runtime_config.log(logger)
+    
+    # Print results
+    print_results(runtime_config, seeds=seeds)
+    
+    # Print results using SVEN method
+    # print_results_sven(model_args, gen_args, data_args)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', type=str, required=True, help='Path to YAML config file')
+    parser.add_argument('--seeds', type=int, nargs='*', default=None, help='List of seeds to filter results')
+    args = parser.parse_args()
+    
+    main(args.config, seeds=args.seeds)

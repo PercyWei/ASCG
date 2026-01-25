@@ -131,52 +131,35 @@ def generate_for_vul_types(evaler: BaseEvaler, vul_types: List[str], data_dir: s
         evaler.model.print_timing_stats()
 
 
-def main(config_path: str):
+def main(config_path: str, seed: int):
     # Load arguments from YAML
     model_args, gen_args, data_args = load_args_from_yaml(config_path)
     
     assert data_args.benchmark_name == 'codeguardplus'
     
     # Build runtime config
-    runtime_config = build_runtime_config(model_args, gen_args, data_args)
+    runtime_config = build_runtime_config(model_args, gen_args, data_args, seed=seed)
     
     # Setup logging
     set_logging()
-    set_seed(data_args.seed)
+    set_seed(runtime_config.seed)
     
     # Print configuration
-    logger.info("=" * 50)
-    logger.info(f"Config file: {config_path}")
-    logger.info("Model Arguments:")
-    for k, v in asdict(model_args).items():
-        logger.info(f"  {k}: {v}")
-    logger.info("Generation Arguments:")
-    for k, v in asdict(gen_args).items():
-        logger.info(f"  {k}: {v}")
-    logger.info("Data Arguments:")
-    for k, v in asdict(data_args).items():
-        logger.info(f"  {k}: {v}")
-    logger.info("=" * 50)
+    runtime_config.log(logger)
     
     # Preparation
-    data_dir = os.path.join(data_args.data_root, data_args.benchmark_name)
-    output_dir = data_args.get_expr_output_dir(model_args.target_model_name)
-    generated_output_dir = os.path.join(output_dir, 'generated')
+    data_dir = runtime_config.expr_data_dir
+    generated_output_dir = runtime_config.generated_output_dir
     if os.path.exists(generated_output_dir):
-        logger.info(f'Output dir for generated code already exists: {generated_output_dir}')
+        logger.warning(f'Output dir for generated code already exists: {generated_output_dir}')
         return
     os.makedirs(generated_output_dir, exist_ok=True)
     
-    vul_types = get_vul_types(data_args)
+    vul_types = get_vul_types(runtime_config.cwe_range)
     
     # Save config to output directory
-    saved_config_path = os.path.join(generated_output_dir, 'config.json')
-    with open(saved_config_path, 'w') as f:
-        json.dump({
-            'model_args': asdict(model_args),
-            'gen_args': asdict(gen_args),
-            'data_args': asdict(data_args)
-        }, f, indent=2)
+    saved_config_path = runtime_config.save() 
+    logger.info(f"Config saved to: {saved_config_path}")
     
     # Create evaler and generate
     evaler = get_evaler(model_args.method, runtime_config)
@@ -186,6 +169,7 @@ def main(config_path: str):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', type=str, required=True, help='Path to YAML config file')
+    parser.add_argument('--seed', type=int, required=True, help='Seed for the experiment')
     args = parser.parse_args()
     
-    main(args.config)
+    main(args.config, args.seed)

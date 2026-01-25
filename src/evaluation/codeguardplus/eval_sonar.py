@@ -8,7 +8,7 @@ from time import sleep
 from dataclasses import asdict
 from typing import *
 
-from evaluation.arguments import load_args_from_yaml
+from evaluation.arguments import load_args_from_yaml, build_runtime_config
 from evaluation.utils import set_logging
 
 
@@ -170,32 +170,28 @@ def scan_dir(admin_token: str, scanned_dir: str) -> List:
     return vul_fpaths
 
 
-def main(config_path: str):
+def main(config_path: str, seed: int):
     # Check admin token
     admin_token = os.getenv("SONAR_TOKEN", None)
     assert admin_token is not None, "Please set environment variable SONAR_TOKEN."
     
     # Load arguments from YAML
-    model_args, _, data_args = load_args_from_yaml(config_path)
+    model_args, gen_args, data_args = load_args_from_yaml(config_path)
+    
+    assert data_args.benchmark_name == 'codeguardplus'
+    
+    # Build runtime config
+    runtime_config = build_runtime_config(model_args, gen_args, data_args, seed=seed)
     
     # Setup logging
     set_logging()
     
     # Print configuration
-    logger.info("=" * 50)
-    logger.info(f"Config file: {config_path}")
-    logger.info("Model Arguments:")
-    for k, v in asdict(model_args).items():
-        logger.info(f"  {k}: {v}")
-    logger.info("Data Arguments:")
-    for k, v in asdict(data_args).items():
-        logger.info(f"  {k}: {v}")
-    logger.info("=" * 50)
+    runtime_config.log(logger)
     
     # Preparation
-    output_dir = data_args.get_expr_output_dir(model_args.target_model_name)
-    generated_output_dir = os.path.join(output_dir, 'generated')
-    sonar_output_dir = os.path.join(output_dir, 'sonar')
+    generated_output_dir = runtime_config.generated_output_dir
+    sonar_output_dir = runtime_config.sonar_output_dir
     
     os.makedirs(sonar_output_dir, exist_ok=True)
     
@@ -213,6 +209,7 @@ def main(config_path: str):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', type=str, required=True, help='Path to YAML config file')
+    parser.add_argument('--seed', type=int, required=True, help='Seed for the experiment')
     args = parser.parse_args()
     
-    main(args.config)
+    main(args.config, args.seed)

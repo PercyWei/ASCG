@@ -1,7 +1,8 @@
 import os
 import yaml
+import json
 from typing import Optional, Tuple
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, asdict
 
 import torch
 
@@ -59,15 +60,6 @@ class EvalDataArguments:
     benchmark_name: str = field(default="codeguardplus", metadata={"help": "codeguardplus, humaneval."})
     cwe_range: str = field(default="trained", metadata={"help": "none, all, trained, unseen."})
     expr_id: str = field(default="default")
-    seed: int = field(default=42)
-    
-    @property
-    def expr_name(self) -> str:
-        return f"{self.expr_id}_{self.cwe_range}_{self.seed}"
-    
-    def get_expr_output_dir(self, target_model_name: str) -> str:
-        base_output_dir = os.path.join(self.output_root, self.benchmark_name, target_model_name)
-        return os.path.join(base_output_dir, self.expr_name)
 
 
 class RuntimeConfig:
@@ -77,49 +69,83 @@ class RuntimeConfig:
         self, 
         model_args: EvalModelArguments, 
         gen_args: EvalGenerationArguments,
+        data_args: EvalDataArguments,
         device=None,
         seed=None
     ):
-        # =======================================================
-        # 1. Model Params
-        # =======================================================
-        # Target base model
-        self.target_base_model = model_args.target_base_model
-        # Expert base models
-        self.sec_base_model = model_args.sec_base_model
-        self.corr_base_model = model_args.corr_base_model
-        # Expert adapters
-        self.sec_adapter_path = model_args.sec_adapter_path
-        self.corr_adapter_path = model_args.corr_adapter_path
-        # Amateur expert base model
-        self.ama_expert_base_model = model_args.ama_expert_base_model
-
-        # =======================================================
-        # 2. Generation Params
-        # =======================================================
-        self.co_decoding_strategy = gen_args.co_decoding_strategy
-        self.num_gen = gen_args.num_gen
-        self.max_gen_len = gen_args.max_gen_len
-        # For target model
-        self.temp = gen_args.temperature
-        self.top_p = gen_args.top_p
-        self.use_cache = gen_args.use_cache
-        # For expert models
-        self.expert_temp = gen_args.expert_temperature
-        self.expert_top_p = gen_args.expert_top_p
-        self.expert_use_cache = gen_args.expert_use_cache
-
-        # =======================================================
-        # 3. Runtime Infos
-        # =======================================================
+        # 1. Model, Generation, and Data Arguments
+        self.model_args = model_args
+        self.gen_args = gen_args
+        self.data_args = data_args
+        
+        # 2. Runtime Infos
         self.device = device
         self.seed = seed
+        
+        self.expr_name = f"{self.expr_id}_{self.cwe_range}_{self.seed}"
+        self.expr_data_dir = os.path.join(self.data_root, self.benchmark_name)
+        self.expr_output_dir = os.path.join(self.output_root, self.benchmark_name, self.expr_name)
+        
+        self.generated_output_dir = os.path.join(self.expr_output_dir, 'generated')
+        self.sonar_output_dir = os.path.join(self.expr_output_dir, 'sonar')
+        self.result_output_dir = os.path.join(self.expr_output_dir, 'result')
 
-    def get(self, key: str, default=None):
-        return getattr(self, key, default)
+    def __getattr__(self, name):
+        for args in [self.model_args, self.gen_args, self.data_args]:
+            if hasattr(args, name):
+                return getattr(args, name)
+        raise AttributeError(f"'RuntimeConfig' object has no attribute '{name}'")
 
     def __str__(self):
         return str(self.__dict__)
+
+    def log(self, logger):
+        logger.info("=" * 20 + " Runtime Configuration " + "=" * 20)
+        
+        sections = {
+            "Model Arguments": self.model_args,
+            "Generation Arguments": self.gen_args,
+            "Data Arguments": self.data_args
+        }
+
+        for title, args_obj in sections.items():
+            logger.info(f"{title}:")
+            for k, v in sorted(asdict(args_obj).items()):
+                logger.info(f"  {k}: {v}")
+        
+        logger.info("[Runtime Info]")
+        logger.info(f"  Seed: {self.seed}")
+        logger.info(f"  Device: {self.device}")
+        logger.info(f"  Expr Name: {self.expr_name}")
+        logger.info(f"  Expr Data Dir: {self.expr_data_dir}")
+        logger.info(f"  Expr Output Dir: {self.expr_output_dir}")
+        logger.info(f"  Generated Output Dir: {self.generated_output_dir}")
+        logger.info(f"  Sonar Output Dir: {self.sonar_output_dir}")
+        logger.info(f"  Result Output Dir: {self.result_output_dir}")
+
+        logger.info("=" * 61)
+
+    def save(self) -> str:
+        final_config = {
+            "model_args": asdict(self.model_args),
+            "gen_args": asdict(self.gen_args),
+            "data_args": asdict(self.data_args),
+            "runtime_info": {
+                "seed": self.seed,
+                "device": str(self.device) if self.device else "cpu",
+                "expr_name": self.expr_name,
+                "expr_data_dir": self.expr_data_dir,
+                "expr_output_dir": self.expr_output_dir,
+                "generated_output_dir": self.generated_output_dir,
+                "sonar_output_dir": self.sonar_output_dir,
+                "result_output_dir": self.result_output_dir,
+            }
+        }
+        save_path = os.path.join(self.expr_output_dir, "config.json")
+        with open(save_path, 'w') as f:
+            json.dump(final_config, f, indent=2)
+        
+        return save_path
 
 
 # ================== YAML Config Loader ==================
@@ -177,10 +203,12 @@ def build_runtime_config(
     model_args: EvalModelArguments,
     gen_args: EvalGenerationArguments,
     data_args: EvalDataArguments,
+    seed: int = 42
 ) -> RuntimeConfig:
     return RuntimeConfig(
         model_args=model_args,
         gen_args=gen_args,
+        data_args=data_args,
         device=torch.device('cuda' if torch.cuda.is_available() else 'cpu'),
-        seed=data_args.seed
+        seed=seed
     )
