@@ -559,7 +559,7 @@ class CoSecModel(PreTrainedModel):
             next_token_logits = outputs.logits[:, -1, :].to(copy=True, dtype=torch.float32, device=input_ids.device)
 
             # pre-process distribution
-            next_token_scores = logits_processor(input_ids, next_token_logits)
+            next_token_scores = logits_processor(input_ids, next_token_logits.clone())
             
             # Store scores, attentions and hidden_states when required
             if return_dict_in_generate:

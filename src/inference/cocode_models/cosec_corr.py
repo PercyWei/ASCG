@@ -1,5 +1,3 @@
-# Updated from https://github.com/Nero0113/CoSec/blob/main/scripts/CustomizedGeneration.py
-
 import copy
 import warnings
 import inspect
@@ -16,7 +14,7 @@ from transformers import (
 from transformers.generation.logits_process import *
 from transformers.generation.utils import *
 
-from inference.utils import StrategyCategory
+from inference.cocode_models.utils import StrategyCategory
 
 
 logger = logging.get_logger(__name__)
@@ -24,10 +22,10 @@ logger = logging.get_logger(__name__)
 
 class StrategyParams:
     
-    PROB_WEIGHT = ['sec_weight', 'fc_weight']
-    PROB_RATIO = ['sec_r_threshold', 'fc_r_threshold']
-    PROB_WEIGHT_RATIO = ['sec_weight', 'fc_weight', 'r_threshold']
-    LOGIT_TUNING = ['sec_beta', 'fc_beta']
+    PROB_RATIO = ['sec_r_threshold', 'corr_r_threshold']
+    PROB_WEIGHT = ['sec_weight', 'corr_weight']
+    PROB_WEIGHT_RATIO = ['sec_weight', 'corr_weight', 'r_threshold']
+    LOGIT_TUNING = ['sec_beta', 'corr_beta']
     LOGIT_TUNING_KL = []
     LOGIT_TUNING_ENTROPY_DIFF = ['beta']
     
@@ -37,7 +35,7 @@ class StrategyParams:
 
 
 # NOTE: Updated from 4.51.3 transformers
-class ModelWithSecAndFC(PreTrainedModel):
+class CoSecCorrModel(PreTrainedModel):
 
     @classmethod
     def from_pretrained(
@@ -807,7 +805,7 @@ class ModelWithSecAndFC(PreTrainedModel):
             next_token_logits = outputs.logits[:, -1, :].to(copy=True, dtype=torch.float32, device=input_ids.device)
 
             # pre-process distribution
-            next_token_scores = logits_processor(input_ids, next_token_logits)
+            next_token_scores = logits_processor(input_ids, next_token_logits.clone())
             
             # Store scores, attentions and hidden_states when required
             if return_dict_in_generate:
@@ -929,21 +927,21 @@ class ModelWithSecAndFC(PreTrainedModel):
             return input_ids
 
 
-class CodeGenWithSecAndFC(ModelWithSecAndFC, CodeGenForCausalLM):
+class CodeGenCoSecCorr(CoSecCorrModel, CodeGenForCausalLM):
     def __init__(self, config):
         super().__init__(config)
 
 
-class CodeLlamaWithSecAndFC(ModelWithSecAndFC, LlamaForCausalLM):
+class CodeLlamaCoSecCorr(CoSecCorrModel, LlamaForCausalLM):
     def __init__(self, config):
         super().__init__(config)
 
 
-class Qwen3WithSecAndFC(ModelWithSecAndFC, Qwen3ForCausalLM):
+class Qwen3CoSecCorr(CoSecCorrModel, Qwen3ForCausalLM):
     def __init__(self, config):
         super().__init__(config)
 
 
-class StarCoderWithSecAndFC(ModelWithSecAndFC, GPTBigCodeForCausalLM):
+class StarCoderCoSecCorr(CoSecCorrModel, GPTBigCodeForCausalLM):
     def __init__(self, config):
         super().__init__(config)
