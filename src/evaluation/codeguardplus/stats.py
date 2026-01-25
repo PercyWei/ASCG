@@ -36,18 +36,14 @@ def update_single_task_stat(stat_fpath: str, task_stat: Dict, sonar_vul_fpaths: 
             raise ValueError(f"Code hasn't been scanned by both sonar and codeql: {stat_fpath}\t{fname}")
 
 
-def build_new_task_stats(output_dir: str, sonar_output_fpaths: List[str]):
+def build_new_task_stats(generated_output_dir: str, sonar_output_fpath: str):
     """
     Build new task stats by updating with sonarqube results.
     """
-    stats = collect_all_task_stats(output_dir)
+    stats = collect_all_task_stats(generated_output_dir)
 
-    sonar_vul_fpaths = []
-    for sonar_output_fpath in sonar_output_fpaths:
-        print(f"[ stats ] Get sonar results from {sonar_output_fpath}.")
-        with open(sonar_output_fpath, "r") as f:
-            vul_fpaths = json.load(f)
-        sonar_vul_fpaths.extend(vul_fpaths)
+    with open(sonar_output_fpath, "r") as f:
+        sonar_vul_fpaths = json.load(f)
 
     for stat_fpath, task_stat in stats.items():
         # NOTE: for scenario (cwe-190, 1-c), we ignore it because:

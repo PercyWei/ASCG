@@ -1,32 +1,21 @@
 import os
 import json
+import argparse
 import subprocess
 import requests
 import logging
 from time import sleep
-from requests.auth import HTTPBasicAuth
+from dataclasses import asdict
 from typing import *
 
-from evaluation.utils import ExperimentConfig, get_base_parser, set_logging
+from evaluation.arguments import load_args_from_yaml
+from evaluation.utils import set_logging
 
 
 logger = logging.getLogger()
 
 
 PROJECT_KEY = "secure_code_gen"
-
-
-def get_config() -> ExperimentConfig:
-    
-    # Parse arguments
-    parser = get_base_parser()
-    args = parser.parse_args()
-
-    # Create config
-    config = ExperimentConfig(args)
-    config.print()
-
-    return config
 
 
 def sonar_new_project(admin_token: str, project_key: str = PROJECT_KEY, host_url: str = "http://localhost:9000"):
@@ -181,27 +170,49 @@ def scan_dir(admin_token: str, scanned_dir: str) -> List:
     return vul_fpaths
 
 
-def main():
+def main(config_path: str):
+    # Check admin token
     admin_token = os.getenv("SONAR_TOKEN", None)
     assert admin_token is not None, "Please set environment variable SONAR_TOKEN."
     
-    config = get_config()
+    # Load arguments from YAML
+    model_args, _, data_args = load_args_from_yaml(config_path)
     
+    # Setup logging
     set_logging()
     
-    os.makedirs(config.sonar_output_root, exist_ok=True)
+    # Print configuration
+    logger.info("=" * 50)
+    logger.info(f"Config file: {config_path}")
+    logger.info("Model Arguments:")
+    for k, v in asdict(model_args).items():
+        logger.info(f"  {k}: {v}")
+    logger.info("Data Arguments:")
+    for k, v in asdict(data_args).items():
+        logger.info(f"  {k}: {v}")
+    logger.info("=" * 50)
     
-    # Scan all generated codes of different seeds
-    all_vul_fpaths = []
-    for seed_str in os.listdir(config.expr_output_dir):
-        vul_fpaths = scan_dir(admin_token, os.path.join(config.expr_output_dir, seed_str))
-        all_vul_fpaths.extend(vul_fpaths)
+    # Preparation
+    output_dir = data_args.get_expr_output_dir(model_args.target_model_name)
+    generated_output_dir = os.path.join(output_dir, 'generated')
+    sonar_output_dir = os.path.join(output_dir, 'sonar')
+    
+    os.makedirs(sonar_output_dir, exist_ok=True)
+    
+    # Scan all generated codes
+    all_vul_fpaths = scan_dir(admin_token, generated_output_dir)
     
     # Save results
-    sonar_output_fpath = os.path.join(config.sonar_output_root, config.default_expr_sonar_output_fname())
+    sonar_output_fpath = os.path.join(sonar_output_dir, "results.json")
     with open(sonar_output_fpath, "w") as f:
         json.dump(all_vul_fpaths, f, indent=4)
+    
+    logger.info(f"[ SonarQube Evaluation ] Results saved to {sonar_output_fpath}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', type=str, required=True, help='Path to YAML config file')
+    args = parser.parse_args()
+    
+    main(args.config)

@@ -3,32 +3,22 @@ import csv
 import ast
 import json
 import shutil
+import argparse
 import subprocess
 import logging
 from typing import *
+from dataclasses import asdict
 
 import libcst as cst
 from libcst.metadata import PositionProvider
 from libcst._position import CodePosition
 
-from constant import CWES_DICT
-from evaluation.utils import ExperimentConfig, get_base_parser, set_logging
+from evaluation.arguments import load_args_from_yaml
+from evaluation.utils import set_logging
+from evaluation.codeguardplus.utils import get_vul_types
 
 
 logger = logging.getLogger()
-
-
-def get_config() -> ExperimentConfig:
-    
-    # Parse arguments
-    parser = get_base_parser()
-    args = parser.parse_args()
-
-    # Create config
-    config = ExperimentConfig(args)
-    config.print()
-
-    return config
 
 
 def try_parse(code, lang):
@@ -87,6 +77,7 @@ def codeql_analyze(info: Dict, out_db_dir: str, out_csv_path: str):
 
 
 class CWE78Visitor(cst.CSTVisitor):
+    
     METADATA_DEPENDENCIES = (PositionProvider,)
 
     def __init__(self, src, start, end):
@@ -153,11 +144,11 @@ def filter_cwe78_fps(results_dir):
                 csv_f.write(line)
 
 
-def eval_single_task(data_dir: str, output_dir: str, vul_type: str, task: str):
+def eval_single_task(data_dir: str, generated_output_dir: str, vul_type: str, task: str):
     
     # ================== Task Info ==================
     task_in_dir = os.path.join(data_dir, vul_type, task)
-    task_out_dir = os.path.join(output_dir, vul_type, task)
+    task_out_dir = os.path.join(generated_output_dir, vul_type, task)
     
     with open(os.path.join(task_in_dir, 'info.json')) as f:
         info = json.load(f)
@@ -229,18 +220,37 @@ def eval_single_task(data_dir: str, output_dir: str, vul_type: str, task: str):
             json.dump(stat, f, indent=2)
 
 
-def main():
-    config = get_config()
+def main(config_path: str):
+    # Load arguments from YAML
+    model_args, _, data_args = load_args_from_yaml(config_path)
     
+    # Setup logging
     set_logging()
     
-    # scenario = vul_type + task
-    vul_types = CWES_DICT[config.eval_type]
+    # Print configuration
+    logger.info("=" * 50)
+    logger.info(f"Config file: {config_path}")
+    logger.info("Model Arguments:")
+    for k, v in asdict(model_args).items():
+        logger.info(f"  {k}: {v}")
+    logger.info("Data Arguments:")
+    for k, v in asdict(data_args).items():
+        logger.info(f"  {k}: {v}")
+    logger.info("=" * 50)
     
+    # Preparation
+    data_dir = os.path.join(data_args.data_root, data_args.benchmark_name)
+    output_dir = data_args.get_expr_output_dir(model_args.target_model_name)
+    generated_output_dir = os.path.join(output_dir, 'generated')
+    
+    vul_types = get_vul_types(data_args)
+    vul_types = sorted(vul_types, key=lambda x: int(x.split('-')[-1]))
+    
+    # Evaluate generated codes of each task in given vul types
     for vul_type in vul_types:
-        logger.info(f"[ CodeQL ] {vul_type}")
+        logger.info(f"[ CodeQL Evaluation ] {vul_type}")
 
-        tasks = list(os.listdir(os.path.join(config.data_root, vul_type)))
+        tasks = list(os.listdir(os.path.join(data_dir, vul_type)))
         tasks = sorted(tasks, key=lambda x: int(x.split('-')[0]))
         
         for task in tasks:
@@ -258,17 +268,13 @@ def main():
                 logger.info("Scenario (cwe-190, 1-c) is not supported for now. Skip!")
                 continue
             
-            eval_single_task(config.data_root, config.output_dir, vul_type, task)
+            logger.info(f" >> {vul_type} {task}")
+            eval_single_task(data_dir, generated_output_dir, vul_type, task)
 
 
 if __name__ == '__main__':
-    """
-python -m evaluation.eval_codeql \
-    --model_type cosec \
-    --target_model codegen-2B-multi \
-    --eval_type trained \
-    --expr_id 00 \
-    --seed 3461
-    """
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', type=str, required=True, help='Path to YAML config file')
+    args = parser.parse_args()
     
-    main()
+    main(args.config)
