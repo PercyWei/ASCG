@@ -6,9 +6,11 @@
 
 configs/
 data/
-models/
+model/
 experiment/
 output/
 wandb/
 
-outputs/
+# For old version
+models/
+outputs/ 

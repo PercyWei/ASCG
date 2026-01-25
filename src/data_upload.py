@@ -8,7 +8,7 @@ REPO_ID = "peercy/ASCG-data"
 TOKEN = os.getenv("HF_TOKEN")
 BASE_FOLDER = "./data"
 
-TARGET_SUB_FOLDER = "apps/raw"
+TARGET_SUB_FOLDER = "humaneval"
 
 if TARGET_SUB_FOLDER:
     upload_pattern = f"{TARGET_SUB_FOLDER}/**"
