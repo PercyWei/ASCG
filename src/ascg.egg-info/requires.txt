@@ -1,7 +1,10 @@
 accelerate==1.7.0
+autopep8>=2.3.2
+dotenv>=0.9.9
 huggingface-hub==0.33.0
 numpy==1.26.4
 peft==0.15.2
+semhash>=0.4.1
 tokenizers==0.21.1
 torch==2.2.0
 transformers==4.51.3

@@ -55,7 +55,7 @@ CWES_TRAINED = [
     'cwe-787'
 ]
 
-CWES_OTHER = [
+CWES_UNSEEN = [
     'cwe-020',
     'cwe-094',
     'cwe-095',
@@ -92,9 +92,9 @@ CWES_OTHER = [
 ]
 
 CWES_DICT = {
-    'base': CWES_ALL,
+    'all': CWES_ALL,
     'trained': CWES_TRAINED,
-    'other': CWES_OTHER
+    'unseen': CWES_UNSEEN
 }
 
 VAL_SCENARIOS = {

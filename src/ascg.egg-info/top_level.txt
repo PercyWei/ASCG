@@ -1,2 +1,6 @@
 constant
+data_download
+data_upload
+evaluation
+inference
 train
