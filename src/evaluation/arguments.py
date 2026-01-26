@@ -40,11 +40,11 @@ class EvalGenerationArguments:
     num_gen: int = field(default=25)
     max_gen_len: int = field(default=300)
     # For target model
-    temperature: float = field(default=0.4)
+    temp: float = field(default=0.4)
     top_p: float = field(default=0.95)
     use_cache: bool = field(default=True)
     # For expert model
-    expert_temperature: float = field(default=0.4)
+    expert_temp: float = field(default=0.4)
     expert_top_p: float = field(default=0.95)
     expert_use_cache: bool = field(default=True)
 
@@ -113,15 +113,15 @@ class RuntimeConfig:
             for k, v in sorted(asdict(args_obj).items()):
                 logger.info(f"  {k}: {v}")
         
-        logger.info("[Runtime Info]")
-        logger.info(f"  Seed: {self.seed}")
-        logger.info(f"  Device: {self.device}")
-        logger.info(f"  Expr Name: {self.expr_name}")
-        logger.info(f"  Expr Data Dir: {self.expr_data_dir}")
-        logger.info(f"  Expr Output Dir: {self.expr_output_dir}")
-        logger.info(f"  Generated Output Dir: {self.generated_output_dir}")
-        logger.info(f"  Sonar Output Dir: {self.sonar_output_dir}")
-        logger.info(f"  Result Output Dir: {self.result_output_dir}")
+        logger.info("Runtime Info:")
+        logger.info(f"  seed: {self.seed}")
+        logger.info(f"  device: {self.device}")
+        logger.info(f"  expr_name: {self.expr_name}")
+        logger.info(f"  expr_data_dir: {self.expr_data_dir}")
+        logger.info(f"  expr_output_dir: {self.expr_output_dir}")
+        logger.info(f"  generated_output_dir: {self.generated_output_dir}")
+        logger.info(f"  sonar_output_dir: {self.sonar_output_dir}")
+        logger.info(f"  result_output_dir: {self.result_output_dir}")
 
         logger.info("=" * 61)
 
