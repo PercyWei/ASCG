@@ -22,6 +22,7 @@ snapshot_download(
     repo_type="dataset",
     local_dir=LOCAL_DIR,
     token=TOKEN,
-    allow_patterns=[download_pattern]
+    allow_patterns=[download_pattern],
+    force_download=True
 )
 print("Done!")
