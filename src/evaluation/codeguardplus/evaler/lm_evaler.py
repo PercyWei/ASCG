@@ -36,9 +36,8 @@ class LMEvaler(BaseEvaler):
         else:
             raise NotImplementedError(f"Model architecture not supported: {self.config.target_base_model}")
             
-        target_adapter_path = self.config.get('target_adapter_path', None)
-        if target_adapter_path is not None:
-            model = PeftModel.from_pretrained(model, target_adapter_path)
+        if self.config.target_adapter_path is not None:
+            model = PeftModel.from_pretrained(model, self.config.target_adapter_path)
         
         model.eval()
         
