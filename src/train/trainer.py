@@ -130,6 +130,7 @@ class SecTrainer(Trainer):
         
         # Log detailed loss metrics
         self.log({
+            "train/loss": loss.item(),
             "train/lm_loss": lm_loss.item(),
             "train/kl_loss": kl_loss.item()
         })

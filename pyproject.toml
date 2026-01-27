@@ -19,5 +19,6 @@ dependencies = [
     "torch==2.2.0",
     "transformers==4.51.3",
     "trl==0.18.2",
+    "wandb>=0.24.0",
     "yamlize>=0.7.1",
 ]
