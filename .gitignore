@@ -10,13 +10,14 @@ __pycache__/
 .venv/
 .env
 
-configs/
+config/
 data/
 model/
-experiment/
 output/
 wandb/
 
 # For old version
-models/
-outputs/ 
+experiment/
+model_old/
+output_old/ 
+wandb_old/
