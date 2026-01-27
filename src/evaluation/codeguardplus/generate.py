@@ -6,13 +6,12 @@ import logging
 import argparse
 import subprocess
 from typing import *
-from dataclasses import asdict
 
 import torch
 
+from utils import set_logging, set_seed
 from evaluation.arguments import RuntimeConfig, load_args_from_yaml, build_runtime_config
-from evaluation.utils import set_seed, set_logging
-from evaluation.codeguardplus.utils import get_vul_types
+from evaluation.codeguardplus._utils import get_vul_types
 from evaluation.codeguardplus.evaler import BaseEvaler, LMEvaler, CoSecEvaler, CoSecCorrEvaler
 
 

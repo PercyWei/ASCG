@@ -5,11 +5,10 @@ import subprocess
 import requests
 import logging
 from time import sleep
-from dataclasses import asdict
 from typing import *
 
+from utils import set_logging
 from evaluation.arguments import load_args_from_yaml, build_runtime_config
-from evaluation.utils import set_logging
 
 
 logger = logging.getLogger()

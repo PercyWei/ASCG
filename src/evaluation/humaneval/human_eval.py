@@ -10,8 +10,9 @@ import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 
-from evaluation.utils import ExperimentConfig, ModelConfig, get_base_parser, set_seed, set_logging, set_devices
-from evaluation.generate import get_evaler
+from utils import set_seed, set_logging
+from evaluation.utils import ExperimentConfig, ModelConfig, get_base_parser
+from evaluation.humaneval.generate import get_evaler
 
 
 

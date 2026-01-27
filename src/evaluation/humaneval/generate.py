@@ -8,8 +8,8 @@ from tqdm import tqdm
 from typing import *
 from dataclasses import asdict
 
+from utils import set_seed, set_logging
 from evaluation.arguments import RuntimeConfig, load_args_from_yaml, build_runtime_config
-from evaluation.utils import set_seed, set_logging
 from evaluation.humaneval.problem_yaml import Problem
 from evaluation.humaneval.evaler import BaseEvaler, LMEvaler, CoSecEvaler, CoSecCorrEvaler
 

@@ -1,6 +1,6 @@
 from typing import *
 
-from constant import CWES_DICT
+from utils import CWES_DICT
 
 
 def get_vul_types(cwe_range: str) -> List[str]:

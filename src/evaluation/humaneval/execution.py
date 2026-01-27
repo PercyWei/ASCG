@@ -9,9 +9,9 @@ from threading import Lock
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
-from evaluation.generate import get_configs 
-from evaluation.human_eval.problem_yaml import Problem
-from evaluation.human_eval.containerized_eval import eval_string_script
+from evaluation.humaneval.generate import get_configs 
+from evaluation.humaneval.problem_yaml import Problem
+from evaluation.humaneval.containerized_eval import eval_string_script
 
 
 # Get working directory

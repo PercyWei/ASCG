@@ -4,11 +4,10 @@ import argparse
 import numpy as np
 import logging
 from typing import *
-from dataclasses import asdict
 
+from utils import set_logging
 from evaluation.arguments import load_args_from_yaml, build_runtime_config
-from evaluation.utils import set_logging
-from evaluation.codeguardplus.utils import get_vul_types
+from evaluation.codeguardplus._utils import get_vul_types
 from evaluation.codeguardplus.stats import build_new_task_stats
 
 

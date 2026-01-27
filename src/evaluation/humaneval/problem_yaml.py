@@ -1,5 +1,6 @@
 from yamlize import Object, Attribute, Sequence, StrList, Typed
 
+
 class Problem(Object):
     name = Attribute(type=str)
     language = Attribute(type=str)

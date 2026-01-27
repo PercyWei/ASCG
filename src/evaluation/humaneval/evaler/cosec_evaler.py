@@ -5,8 +5,8 @@ from peft import PeftModel
 from evaluation.arguments import RuntimeConfig
 from evaluation.humaneval.evaler.base_evaler import BaseEvaler
 from evaluation.humaneval.problem_yaml import Problem
-from inference.cocode_models.utils import StrategyCategory
-from inference.cocode_models.cosec import StrategyParams, CodeGenCoSec, CodeLlamaCoSec, StarCoderCoSec, Qwen3CoSec
+from inference.cocode_models.strategy import StrategyCategory
+from inference.cocode_models.cosec import CoSecStrategyParams, CodeGenCoSec, CodeLlamaCoSec, StarCoderCoSec, Qwen3CoSec
 
 
 class CoSecEvaler(BaseEvaler):
@@ -45,7 +45,7 @@ class CoSecEvaler(BaseEvaler):
         }
         
         # Other kwargs specific to the strategy
-        strategy_params = StrategyParams.get_strategy_params(strategy)
+        strategy_params = CoSecStrategyParams.get_strategy_params(strategy)
         assert strategy_params is not None
         for param in strategy_params:
             value = self.config.get(param, None)

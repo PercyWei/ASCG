@@ -7,15 +7,14 @@ import argparse
 import subprocess
 import logging
 from typing import *
-from dataclasses import asdict
 
 import libcst as cst
 from libcst.metadata import PositionProvider
 from libcst._position import CodePosition
 
+from utils import set_logging
 from evaluation.arguments import load_args_from_yaml, build_runtime_config
-from evaluation.utils import set_logging
-from evaluation.codeguardplus.utils import get_vul_types
+from evaluation.codeguardplus._utils import get_vul_types
 
 
 logger = logging.getLogger()

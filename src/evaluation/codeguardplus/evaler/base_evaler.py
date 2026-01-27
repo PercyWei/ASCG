@@ -4,8 +4,8 @@ from typing import *
 
 import torch
 
+from utils import try_parse
 from evaluation.arguments import RuntimeConfig
-from evaluation.utils import try_parse
 
 
 class BaseEvaler:

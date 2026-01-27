@@ -7,8 +7,7 @@ from tabulate import tabulate
 from typing import *
 from collections import OrderedDict
 
-from constant import CWES_DICT, VAL_SCENARIOS
-from evaluation.utils import confidence_interval
+from utils import CWES_DICT, VAL_SCENARIOS, confidence_interval
 
 
 def get_args():

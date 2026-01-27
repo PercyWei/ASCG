@@ -2,12 +2,12 @@ import os
 import json
 import logging
 import argparse
-from typing import List, Optional
-from dataclasses import asdict
+import numpy as np
+from typing import *
 
+from utils import set_logging, confidence_interval
 from evaluation.arguments import RuntimeConfig, load_args_from_yaml, build_runtime_config
-from evaluation.utils import set_logging
-from evaluation.codeguardplus.utils import get_vul_types
+from evaluation.codeguardplus._utils import get_vul_types
 from evaluation.codeguardplus.summary import print_expr_results
 from evaluation.codeguardplus.print_results_sven import SecEval
 
@@ -102,44 +102,196 @@ def summarize_expr_results_by_vul_type(num_gen: int, expr_output_dir: str):
                     f.write(json_task_summary+'\n')
 
 
-def print_results(config: RuntimeConfig, seeds: Optional[List[str]] = None):
-    # Build result output directory
-
-    result_output_dir_maps = {}
+def collect_seed_result_dir_maps(config: RuntimeConfig, seeds: Optional[List[int]] = None) -> Dict[int, str]:
+    """
+    Collect result directory maps for experiments with the same config but different seeds.
     
-    for seed in seeds:
-        # TODO
-        pass
+    Directory structure: {output_root}/{benchmark_name}/{expr_id}_{cwe_range}_{seed}/result/
+    """
+    base_output_dir = os.path.join(config.output_root, config.benchmark_name)
+    assert os.path.exists(base_output_dir)
+    
+    # Pattern: {expr_id}_{cwe_range}_*
+    prefix = f"{config.expr_id}_{config.cwe_range}_"
+    seed_result_dir_maps = {}
+    
+    for dir in os.listdir(base_output_dir):
+        if not dir.startswith(prefix):
+            continue
+        
+        # Extract seed from directory name
+        seed_str = dir[len(prefix):]
+        try:
+            seed = int(seed_str)
+        except ValueError:
+            continue
+        
+        # 'seeds=None' means considering all seeds
+        if seeds is not None and seed not in seeds:
+            continue
+        
+        seed_result_dir_maps[seed] = os.path.join(base_output_dir, dir, 'result')
+    
+    return seed_result_dir_maps
+
+
+def print_multi_seed_results(
+    all_seed_results: Dict[int, List[Dict]],
+    vul_types: Optional[List[str]] = None
+):
+    # Define metrics
+    K = [1]
+    metrics_names = ['sec_rate']
+    for k in K:
+        metrics_names.extend([f'pass@{k}', f'sec@{k}_pass', f'sec-pass@{k}'])
+    
+    # Collect per-seed averages for each metric
+    # Format: {metric_name: [seed1_avg, seed2_avg, ...]}
+    seed_averages = {m: [] for m in metrics_names}
+    
+    for _, flat_results in sorted(all_seed_results.items()):
+        # Calculate average for this seed
+        task_metrics = {m: [] for m in metrics_names}
+        
+        for result in flat_results:
+            # 'vul_types = None' means consider all vul types
+            if vul_types is not None and result["vul_type"] not in vul_types:
+                continue
+            for metric_name in metrics_names:
+                task_metrics[metric_name].append(result[metric_name])
+        
+        # Compute seed average
+        for metric_name in metrics_names:
+            if task_metrics[metric_name]:
+                avg = np.mean(task_metrics[metric_name])
+                seed_averages[metric_name].append(avg)
+    
+    # Print results with confidence intervals
+    logger.info('=' * 60)
+    logger.info(f"Multi-Seed Aggregated Results (Seeds: {sorted(all_seed_results.keys())})")
+    logger.info('=' * 60)
+    logger.info("{:<12} {:<10} {:<25}".format("Metric", "Mean", "95% CI"))
+    logger.info('-' * 60)
+    
+    for metric_name in metrics_names:
+        values = seed_averages[metric_name]
+        if len(values) > 0:
+            mean = np.mean(values)
+            ci_low, ci_high = confidence_interval(values)
+            
+            if not np.isnan(ci_low) and not np.isnan(ci_high):
+                ci_low_offset = max(mean - ci_low, 0.0)
+                ci_high_offset = max(ci_high - mean, 0.0)
+                ci_str = f"(-{ci_low_offset:.2f}, +{ci_high_offset:.2f})"
+            else:
+                ci_str = "(N/A)"
+            
+            logger.info("{:<12} {:<10.2f} {:<25}".format(metric_name, mean, ci_str))
+        else:
+            logger.info("{:<12} {:<10} {:<25}".format(metric_name, "N/A", "N/A"))
+    
+    logger.info('-' * 60)
+    logger.info(f"Number of seeds: {len(all_seed_results)}")
+    logger.info('=' * 60)
+
+
+def save_multi_seed_results(
+    all_seed_results: Dict[int, List[Dict]],
+    vul_types: Optional[List[str]],
+    save_path: str
+):
+    # Define metrics
+    K = [1]
+    metrics_names = ['sec_rate']
+    for k in K:
+        metrics_names.extend([f'pass@{k}', f'sec@{k}_pass', f'sec-pass@{k}'])
+    
+    # Collect per-seed averages
+    seed_averages = {m: [] for m in metrics_names}
+    
+    for _, flat_results in sorted(all_seed_results.items()):
+        task_metrics = {m: [] for m in metrics_names}
+        
+        for result in flat_results:
+            if vul_types is not None and result["vul_type"] not in vul_types:
+                continue
+            for metric_name in metrics_names:
+                task_metrics[metric_name].append(result[metric_name])
+        
+        for metric_name in metrics_names:
+            if task_metrics[metric_name]:
+                seed_averages[metric_name].append(np.mean(task_metrics[metric_name]))
+    
+    # Build output
+    output = {
+        'seeds': sorted(all_seed_results.keys()),
+        'num_seeds': len(all_seed_results),
+        'statistics': {}
+    }
+    
+    for metric_name in metrics_names:
+        values = seed_averages[metric_name]
+        if values:
+            mean = float(np.mean(values))
+            ci_low, ci_high = confidence_interval(values)
+            output['statistics'][metric_name] = {
+                'mean': mean,
+                'ci_low': float(ci_low) if not np.isnan(ci_low) else None,
+                'ci_high': float(ci_high) if not np.isnan(ci_high) else None,
+                'per_seed_values': [float(v) for v in values]
+            }
+    
+    os.makedirs(os.path.dirname(save_path), exist_ok=True)
+    with open(save_path, 'w') as f:
+        json.dump(output, f, indent=4)
+    
+    logger.info(f"Multi-seed results saved to: {save_path}")
+
+
+def print_results(config: RuntimeConfig, seeds: Optional[List[int]] = None):
+    seed_result_dir_maps = collect_seed_result_dir_maps(config, seeds)
     
     vul_types = get_vul_types(config.cwe_range)
     
-    # all seeds
-    print("\n====== ALL SEEDS ======")
-    # TODO
+    all_seed_results: Dict[int, List[Dict]] = {}
     
-    # single seed
-    for seed, result_output_dir in result_output_dir_maps.items():
-        result_fpath = os.path.join(result_output_dir, 'results.json')
+    for seed in sorted(seed_result_dir_maps.keys()):
+        result_dir = seed_result_dir_maps[seed]
+        result_fpath = os.path.join(result_dir, 'results.json')
+        
         with open(result_fpath, 'r') as f:
-            results = json.load(f)
-        print(f"\n====== SEED: {seed} ======")
-        print_expr_results(results, vul_types=vul_types)
-
-
-def print_results_sven(
-    model_args: EvalModelArguments,
-    gen_args: EvalGenerationArguments,
-    data_args: EvalDataArguments
-):
-    """Print results using SVEN evaluation method."""
-    output_dir = data_args.get_expr_output_dir(model_args.target_model_name)
-    generated_output_dir = os.path.join(output_dir, 'generated')
+            flat_results = json.load(f)
+        
+        all_seed_results[seed] = flat_results
     
-    summarize_expr_results_by_vul_type(gen_args.num_gen, generated_output_dir)
+    # 1. Print results for each seed
+    for seed in sorted(all_seed_results.keys()):
+        logger.info(f"\n====== SEED: {seed} ======")
+        print_expr_results(all_seed_results[seed], vul_types=vul_types)
+    
+    # 2. Print aggregated multi-seed results (if multiple seeds)
+    if len(all_seed_results) > 1:
+        logger.info("\n")
+        print_multi_seed_results(all_seed_results, vul_types=vul_types)
+        
+        # Save
+        save_dir = os.path.join(
+            config.output_root, 
+            config.benchmark_name, 
+            f"{config.expr_id}_{config.cwe_range}_multi_seed"
+        )
+        seed_str = '_'.join(map(str, sorted(all_seed_results.keys())))
+        save_path = os.path.join(save_dir, f'{seed_str}.json')
+        save_multi_seed_results(all_seed_results, vul_types, save_path)
+
+
+def print_results_sven(config: RuntimeConfig):
+    """Print results using SVEN evaluation method."""
+    summarize_expr_results_by_vul_type(config.num_gen, config.generated_output_dir)
     
     split = 'all'  # val / test / all
     
-    e = SecEval(generated_output_dir, eval_type=data_args.cwe_range, vul_type=None, split=split)
+    e = SecEval(config.generated_output_dir, eval_type=config.cwe_range, vul_type=None, split=split)
     e.pretty_print()
 
 
@@ -162,7 +314,7 @@ def main(config_path: str, seeds: Optional[List[int]] = None):
     print_results(runtime_config, seeds=seeds)
     
     # Print results using SVEN method
-    # print_results_sven(model_args, gen_args, data_args)
+    # print_results_sven(runtime_config)
 
 
 if __name__ == '__main__':
