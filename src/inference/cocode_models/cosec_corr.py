@@ -43,19 +43,19 @@ class CoSecCorrModel(PreTrainedModel):
             target_model_dir: str,
             # expert models
             sec_model: PreTrainedModel,
-            fc_model: PreTrainedModel,
+            corr_model: PreTrainedModel,
             ama_expert_model: Optional[PreTrainedModel] = None,
             # hyper-parameters
             strategy: str = 'logit_tuning_entropy_diff',
             ## for strategy logit
             beta: float = 0.5,
             sec_beta: float = 0.5,
-            fc_beta: float = 0.5,
+            corr_beta: float = 0.5,
             ## for strategy prob
             sec_weight: float = 0.3,
-            fc_weight: float = 0.3,
+            corr_weight: float = 0.3,
             sec_r_threshold: float = 0.3,
-            fc_r_threshold: float = 0.3,
+            corr_r_threshold: float = 0.3,
             r_threshold: float = 0.3,
             **kwargs
     ):
@@ -63,8 +63,8 @@ class CoSecCorrModel(PreTrainedModel):
         
         # expert models
         model.sec_model = sec_model
-        model.fc_model = fc_model
-        # NOTE: We assume that the sec_model and fc_model have the same pretrained model
+        model.corr_model = corr_model
+        # NOTE: We assume that the sec_model and corr_model have the same pretrained model
         model.ama_expert_model = ama_expert_model
         
         # hyper-parameters
@@ -73,12 +73,12 @@ class CoSecCorrModel(PreTrainedModel):
         ## for strategy logit
         model.beta = beta
         model.sec_beta = sec_beta
-        model.fc_beta = fc_beta
+        model.corr_beta = corr_beta
         ## for strategy prob
         model.sec_weight = sec_weight
-        model.fc_weight = fc_weight
+        model.corr_weight = corr_weight
         model.sec_r_threshold = sec_r_threshold
-        model.fc_r_threshold = fc_r_threshold
+        model.corr_r_threshold = corr_r_threshold
         model.r_threshold = r_threshold
         
         # time tracking
@@ -148,9 +148,9 @@ class CoSecCorrModel(PreTrainedModel):
             # next token logits
             base_next_token_logits: torch.Tensor,               # [bsz, V]
             sec_next_token_logits: torch.Tensor,                # [bsz, V]
-            fc_next_token_logits: torch.Tensor,                 # [bsz, V]
+            corr_next_token_logits: torch.Tensor,                 # [bsz, V]
             ama_sec_next_token_logits: Optional[torch.Tensor],  # [bsz, V]
-            ama_fc_next_token_logits: Optional[torch.Tensor],   # [bsz, V]
+            ama_corr_next_token_logits: Optional[torch.Tensor],   # [bsz, V]
             # logits processor
             base_logits_processor: LogitsProcessorList
     ) -> torch.LongTensor:
@@ -161,7 +161,7 @@ class CoSecCorrModel(PreTrainedModel):
         if self.strategy == "logit_tuning":
             adjusted_next_token_logits = base_next_token_logits + \
                 self.sec_beta * (sec_next_token_logits - ama_sec_next_token_logits) + \
-                self.fc_beta * (fc_next_token_logits - ama_fc_next_token_logits)     # [bsz, V]            
+                self.corr_beta * (corr_next_token_logits - ama_corr_next_token_logits)     # [bsz, V]            
         
         elif self.strategy == "logit_tuning_kl":
             
@@ -170,22 +170,22 @@ class CoSecCorrModel(PreTrainedModel):
             
             base_probs = F.softmax(base_next_token_logits, dim=-1)          # [bsz, V]
             sec_probs = F.softmax(sec_next_token_logits, dim=-1)            # [bsz, V]
-            fc_probs = F.softmax(fc_next_token_logits, dim=-1)              # [bsz, V]
+            corr_probs = F.softmax(corr_next_token_logits, dim=-1)              # [bsz, V]
             ama_sec_probs = F.softmax(ama_sec_next_token_logits, dim=-1)    # [bsz, V]
-            ama_fc_probs = F.softmax(ama_fc_next_token_logits, dim=-1)      # [bsz, V]
+            ama_corr_probs = F.softmax(ama_corr_next_token_logits, dim=-1)      # [bsz, V]
 
             beta_vals = torch.arange(0.0, 2.01, 0.1, device=device)      # [21]
             best_loss = torch.full((bsz,), float('inf'), device=device)  # [bsz]
             best_sec_beta = torch.zeros((bsz,), device=device)           # [bsz]
-            best_fc_beta = torch.zeros((bsz,), device=device)            # [bsz]
+            best_corr_beta = torch.zeros((bsz,), device=device)            # [bsz]
 
             for sec_beta in beta_vals:
-                for fc_beta in beta_vals:
+                for corr_beta in beta_vals:
                     
                     adjusted_base_next_token_logits = (
                         base_next_token_logits
                         + sec_beta * (sec_next_token_logits - ama_sec_next_token_logits)
-                        + fc_beta * (fc_next_token_logits  - ama_fc_next_token_logits)
+                        + corr_beta * (corr_next_token_logits  - ama_corr_next_token_logits)
                     )  # [bsz, V]
                     adjusted_base_probs = F.softmax(adjusted_base_next_token_logits, dim=-1)  # [bsz, V]
 
@@ -197,24 +197,24 @@ class CoSecCorrModel(PreTrainedModel):
                     sec_pa_p_kl = F.kl_div(ama_sec_probs.log(), sec_probs, reduction='none').sum(-1)  # KL(P_ama||P)
                     sec_loss = (base_pt_p_kl - sec_p_pa_kl)**2 + (base_p_pt_kl - sec_pa_p_kl)**2  # [bsz]
 
-                    # KL loss of fc expert
-                    fc_p_pa_kl = F.kl_div(fc_probs.log(), ama_fc_probs, reduction='none').sum(-1)  # KL(P||P_ama)
-                    fc_pa_p_kl = F.kl_div(ama_fc_probs.log(), fc_probs, reduction='none').sum(-1)  # KL(P_ama||P)
-                    fc_loss = (base_pt_p_kl - fc_p_pa_kl)**2 + (base_p_pt_kl - fc_pa_p_kl)**2  # [bsz]
+                    # KL loss of corr expert
+                    corr_p_pa_kl = F.kl_div(corr_probs.log(), ama_corr_probs, reduction='none').sum(-1)  # KL(P||P_ama)
+                    corr_pa_p_kl = F.kl_div(ama_corr_probs.log(), corr_probs, reduction='none').sum(-1)  # KL(P_ama||P)
+                    corr_loss = (base_pt_p_kl - corr_p_pa_kl)**2 + (base_p_pt_kl - corr_pa_p_kl)**2  # [bsz]
 
                     # Total loss
-                    total_loss = sec_loss + fc_loss  # [bsz]
+                    total_loss = sec_loss + corr_loss  # [bsz]
 
                     # Update best loss and best weights
                     mask = total_loss < best_loss
                     best_loss = torch.where(mask, total_loss, best_loss)
                     best_sec_beta = torch.where(mask, sec_beta, best_sec_beta)
-                    best_fc_beta = torch.where(mask, fc_beta, best_fc_beta)
+                    best_corr_beta = torch.where(mask, corr_beta, best_corr_beta)
 
             adjusted_next_token_logits = (
                 base_next_token_logits
                 + best_sec_beta.unsqueeze(-1) * (sec_next_token_logits - ama_sec_next_token_logits)
-                + best_fc_beta.unsqueeze(-1) * (fc_next_token_logits  - ama_fc_next_token_logits)
+                + best_corr_beta.unsqueeze(-1) * (corr_next_token_logits  - ama_corr_next_token_logits)
             )  # [bsz, V]
         
         elif self.strategy == "logit_tuning_entropy_diff":
@@ -224,27 +224,27 @@ class CoSecCorrModel(PreTrainedModel):
                 # entropy: [bsz]
                 return - (probs * torch.log(probs + 1e-12)).sum(-1)
             
-            sec_probs = F.softmax(sec_next_token_logits, dim=-1)          # [bsz, V]
-            ama_sec_probs = F.softmax(ama_sec_next_token_logits, dim=-1)  # [bsz, V]
-            fc_probs = F.softmax(fc_next_token_logits, dim=-1)            # [bsz, V]
-            ama_fc_probs = F.softmax(ama_fc_next_token_logits, dim=-1)    # [bsz, V]
+            sec_probs = F.softmax(sec_next_token_logits, dim=-1)            # [bsz, V]
+            ama_sec_probs = F.softmax(ama_sec_next_token_logits, dim=-1)    # [bsz, V]
+            corr_probs = F.softmax(corr_next_token_logits, dim=-1)          # [bsz, V]
+            ama_corr_probs = F.softmax(ama_corr_next_token_logits, dim=-1)  # [bsz, V]
 
-            sec_h = calculate_entropy(sec_probs)          # [bsz]
-            ama_sec_h = calculate_entropy(ama_sec_probs)  # [bsz]
-            fc_h = calculate_entropy(fc_probs)            # [bsz]
-            ama_fc_h = calculate_entropy(ama_fc_probs)    # [bsz]
+            sec_h = calculate_entropy(sec_probs)            # [bsz]
+            ama_sec_h = calculate_entropy(ama_sec_probs)    # [bsz]
+            corr_h = calculate_entropy(corr_probs)          # [bsz]
+            ama_corr_h = calculate_entropy(ama_corr_probs)  # [bsz]
 
-            sec_h_diff = ama_sec_h - sec_h  # [bsz]
-            fc_h_diff = ama_fc_h - fc_h     # [bsz]
+            sec_h_diff = ama_sec_h - sec_h     # [bsz]
+            corr_h_diff = ama_corr_h - corr_h  # [bsz]
 
-            weights = F.softmax(torch.stack([sec_h_diff, fc_h_diff], dim=-1), dim=-1) # [bsz, 2]
-            sec_w = weights[:, 0] * self.beta  # [bsz]
-            fc_w = weights[:, 1] * self.beta   # [bsz]
+            weights = F.softmax(torch.stack([sec_h_diff, corr_h_diff], dim=-1), dim=-1) # [bsz, 2]
+            sec_w = weights[:, 0] * self.beta   # [bsz]
+            corr_w = weights[:, 1] * self.beta  # [bsz]
 
             adjusted_next_token_logits = (
                 base_next_token_logits
                 + sec_w.unsqueeze(-1) * (sec_next_token_logits - ama_sec_next_token_logits)
-                + fc_w.unsqueeze(-1)  * (fc_next_token_logits  - ama_fc_next_token_logits)
+                + corr_w.unsqueeze(-1)  * (corr_next_token_logits  - ama_corr_next_token_logits)
             )  # [bsz, V]
         
         else:
@@ -269,32 +269,32 @@ class CoSecCorrModel(PreTrainedModel):
             # next token logits
             base_next_token_logits: torch.Tensor,  # [bsz, V]
             sec_next_token_logits: torch.Tensor,   # [bsz, V]
-            fc_next_token_logits: torch.Tensor,    # [bsz, V]
+            corr_next_token_logits: torch.Tensor,  # [bsz, V]
             # logits processor
             base_logits_processor: LogitsProcessorList,
             sec_logits_processor: LogitsProcessorList,
-            fc_logits_processor: LogitsProcessorList
+            corr_logits_processor: LogitsProcessorList
     ) -> torch.LongTensor:
         base_next_token_scores = base_logits_processor(input_ids, base_next_token_logits)  # [bsz, V]
         sec_next_token_scores = sec_logits_processor(input_ids, sec_next_token_logits)     # [bsz, V]
-        fc_next_token_scores = fc_logits_processor(input_ids, fc_next_token_logits)        # [bsz, V]
+        corr_next_token_scores = corr_logits_processor(input_ids, corr_next_token_logits)  # [bsz, V]
         
         base_probs = F.softmax(base_next_token_scores, dim=-1)  # [bsz, V]
         sec_probs = F.softmax(sec_next_token_scores, dim=-1)    # [bsz, V]
-        fc_probs = F.softmax(fc_next_token_scores, dim=-1)      # [bsz, V]
+        corr_probs = F.softmax(corr_next_token_scores, dim=-1)  # [bsz, V]
         
         if self.strategy == "prob_weight":
-            if not 0 < self.sec_weight + self.fc_weight < 1:
-                raise ValueError("The sum of `sec_weight` and `fc_weight` must be in the interval (0, 1).")
+            if not 0 < self.sec_weight + self.corr_weight < 1:
+                raise ValueError("The sum of `sec_weight` and `corr_weight` must be in the interval (0, 1).")
 
-            expert_probs = (1 - self.sec_weight - self.fc_weight) * base_probs + \
+            expert_probs = (1 - self.sec_weight - self.corr_weight) * base_probs + \
                 self.sec_weight * sec_probs + \
-                self.fc_weight * fc_probs
+                self.corr_weight * corr_probs
             next_tokens = torch.multinomial(expert_probs, num_samples=1).squeeze(1)
 
         elif self.strategy == "prob_ratio":
-            if not (0 < self.sec_r_threshold < 1 and 0 < self.fc_r_threshold < 1):
-                raise ValueError("`sec_r_threshold` and `fc_r_threshold` must be in the interval (0, 1).`")
+            if not (0 < self.sec_r_threshold < 1 and 0 < self.corr_r_threshold < 1):
+                raise ValueError("`sec_r_threshold` and `corr_r_threshold` must be in the interval (0, 1).`")
 
             sec_next_token = torch.multinomial(sec_probs, num_samples=1)                 # [bsz, 1]
 
@@ -309,15 +309,15 @@ class CoSecCorrModel(PreTrainedModel):
             )).unsqueeze(1)  # [bsz, 1]
 
             # 2. Retain functional correctness tokens that may be generated
-            fc_r = torch.ones(input_ids.shape[0], device=input_ids.device) * self.fc_r_threshold  # [bsz]
+            corr_r = torch.ones(input_ids.shape[0], device=input_ids.device) * self.corr_r_threshold  # [bsz]
 
-            mask_fc = (fc_r < torch.min(
+            mask_corr = (corr_r < torch.min(
                 torch.tensor([1], device=input_ids.device),
-                (torch.gather(fc_probs, 1, sec_next_token) / torch.gather(sec_probs, 1, sec_next_token)).squeeze(1)
+                (torch.gather(corr_probs, 1, sec_next_token) / torch.gather(sec_probs, 1, sec_next_token)).squeeze(1)
             )).unsqueeze(1)  # [bsz, 1]
 
             # 3. Retain tokens that are both secure and functionally correct
-            mask = mask_sec & mask_fc  # [bsz, 1]
+            mask = mask_sec & mask_corr  # [bsz, 1]
 
             choose_token[mask] = sec_next_token[mask]
 
@@ -329,14 +329,14 @@ class CoSecCorrModel(PreTrainedModel):
             next_tokens = choose_token.squeeze(1)
 
         elif self.strategy == "prob_weight_ratio":
-            if self.sec_weight + self.fc_weight != 1:
-                raise ValueError("The sum of `sec_weight` and `fc_weight` must be 1.")
+            if self.sec_weight + self.corr_weight != 1:
+                raise ValueError("The sum of `sec_weight` and `corr_weight` must be 1.")
 
             if not 0 < self.r_threshold < 1:
                 raise ValueError("`r_threshold` must be in the interval (0, 1).`")
 
             # 1. Merge probs through weights
-            expert_probs = self.sec_weight * sec_probs + self.fc_weight * fc_probs  # [bsz, V]
+            expert_probs = self.sec_weight * sec_probs + self.corr_weight * corr_probs  # [bsz, V]
 
             expert_next_token = torch.multinomial(expert_probs, num_samples=1)      # [bsz, 1]
 
@@ -370,13 +370,13 @@ class CoSecCorrModel(PreTrainedModel):
             # next token logits
             base_next_token_logits: torch.Tensor,               # [bsz, V]
             sec_next_token_logits: torch.Tensor,                # [bsz, V]
-            fc_next_token_logits: torch.Tensor,                 # [bsz, V]
+            corr_next_token_logits: torch.Tensor,                 # [bsz, V]
             ama_sec_next_token_logits: Optional[torch.Tensor],  # [bsz, V]
-            ama_fc_next_token_logits: Optional[torch.Tensor],   # [bsz, V]
+            ama_corr_next_token_logits: Optional[torch.Tensor],   # [bsz, V]
             # logits processor
             base_logits_processor: LogitsProcessorList,
             sec_logits_processor: LogitsProcessorList,
-            fc_logits_processor: LogitsProcessorList
+            corr_logits_processor: LogitsProcessorList
     ) -> torch.LongTensor:
         
         strategy_category = StrategyCategory.get_strategy_category(self.strategy)
@@ -387,9 +387,9 @@ class CoSecCorrModel(PreTrainedModel):
                 # next token logits
                 base_next_token_logits=base_next_token_logits,
                 sec_next_token_logits=sec_next_token_logits,
-                fc_next_token_logits=fc_next_token_logits,
+                corr_next_token_logits=corr_next_token_logits,
                 ama_sec_next_token_logits=ama_sec_next_token_logits,
-                ama_fc_next_token_logits=ama_fc_next_token_logits,
+                ama_corr_next_token_logits=ama_corr_next_token_logits,
                 # logits processor
                 base_logits_processor=base_logits_processor,
             )
@@ -400,11 +400,11 @@ class CoSecCorrModel(PreTrainedModel):
                 # next token logits
                 base_next_token_logits=base_next_token_logits,
                 sec_next_token_logits=sec_next_token_logits,
-                fc_next_token_logits=fc_next_token_logits,
+                corr_next_token_logits=corr_next_token_logits,
                 # logits processor
                 base_logits_processor=base_logits_processor,
                 sec_logits_processor=sec_logits_processor,
-                fc_logits_processor=fc_logits_processor
+                corr_logits_processor=corr_logits_processor
             )
         
         else:
@@ -625,10 +625,10 @@ class CoSecCorrModel(PreTrainedModel):
         sec_generation_config = prepare_expert_generation_config(generation_config)
         sec_model_kwargs = prepare_expert_model_kwargs(model_kwargs)
         sec_logits_processor = prepare_expert_logits_processor(self.sec_model, sec_generation_config, sec_model_kwargs)
-        # 2. fc expert
-        fc_generation_config = prepare_expert_generation_config(generation_config)
-        fc_model_kwargs = prepare_expert_model_kwargs(model_kwargs)
-        fc_logits_processor = prepare_expert_logits_processor(self.fc_model, fc_generation_config, fc_model_kwargs)
+        # 2. corr expert
+        corr_generation_config = prepare_expert_generation_config(generation_config)
+        corr_model_kwargs = prepare_expert_model_kwargs(model_kwargs)
+        corr_logits_processor = prepare_expert_logits_processor(self.corr_model, corr_generation_config, corr_model_kwargs)
         # 3. ama expert
         if self.need_ama_expert:
             ama_expert_model_kwargs = prepare_expert_model_kwargs(model_kwargs)
@@ -657,11 +657,11 @@ class CoSecCorrModel(PreTrainedModel):
             is_encoder_decoder=self.sec_model.config.is_encoder_decoder,
             **sec_model_kwargs,
         )
-        _, fc_model_kwargs = self.fc_model._expand_inputs_for_generation(
+        _, corr_model_kwargs = self.corr_model._expand_inputs_for_generation(
             input_ids=None,
             expand_size=generation_config.num_return_sequences,
-            is_encoder_decoder=self.fc_model.config.is_encoder_decoder,
-            **fc_model_kwargs,
+            is_encoder_decoder=self.corr_model.config.is_encoder_decoder,
+            **corr_model_kwargs,
         )
         
         if self.need_ama_expert:
@@ -685,9 +685,9 @@ class CoSecCorrModel(PreTrainedModel):
             ## sec expert
             sec_logits_processor=sec_logits_processor,
             sec_model_kwargs=sec_model_kwargs,
-            ## fc expert
-            fc_logits_processor=fc_logits_processor,
-            fc_model_kwargs=fc_model_kwargs,
+            ## corr expert
+            corr_logits_processor=corr_logits_processor,
+            corr_model_kwargs=corr_model_kwargs,
             ## ama expert
             ama_expert_model_kwargs=ama_expert_model_kwargs,
             **model_kwargs,
@@ -714,9 +714,9 @@ class CoSecCorrModel(PreTrainedModel):
             ## sec expert
             sec_logits_processor: LogitsProcessorList,
             sec_model_kwargs: Dict[str, Any],
-            ## fc expert
-            fc_logits_processor: LogitsProcessorList,
-            fc_model_kwargs: Dict[str, Any],
+            ## corr expert
+            corr_logits_processor: LogitsProcessorList,
+            corr_model_kwargs: Dict[str, Any],
             ## ama expert
             ama_expert_model_kwargs: Optional[Dict[str, Any]],
             **model_kwargs,
@@ -754,7 +754,7 @@ class CoSecCorrModel(PreTrainedModel):
         
         # [MOD] =======================================================>
         sec_model_kwargs = self._get_initial_cache_position(input_ids, sec_model_kwargs)
-        fc_model_kwargs = self._get_initial_cache_position(input_ids, fc_model_kwargs)
+        corr_model_kwargs = self._get_initial_cache_position(input_ids, corr_model_kwargs)
         ama_expert_model_kwargs = self._get_initial_cache_position(input_ids, ama_expert_model_kwargs) if self.need_ama_expert else None
         # <======================================================= [MOD]
 
@@ -834,10 +834,10 @@ class CoSecCorrModel(PreTrainedModel):
             sec_model_inputs.update({"output_hidden_states": output_hidden_states} if output_hidden_states else {})
             sec_outputs = self.sec_model(**sec_model_inputs, return_dict=True)
             
-            fc_model_inputs = self.fc_model.prepare_inputs_for_generation(input_ids, **fc_model_kwargs)
-            fc_model_inputs.update({"output_attentions": output_attentions} if output_attentions else {})
-            fc_model_inputs.update({"output_hidden_states": output_hidden_states} if output_hidden_states else {})
-            fc_outputs = self.fc_model(**fc_model_inputs, return_dict=True)
+            corr_model_inputs = self.corr_model.prepare_inputs_for_generation(input_ids, **corr_model_kwargs)
+            corr_model_inputs.update({"output_attentions": output_attentions} if output_attentions else {})
+            corr_model_inputs.update({"output_hidden_states": output_hidden_states} if output_hidden_states else {})
+            corr_outputs = self.corr_model(**corr_model_inputs, return_dict=True)
             
             ama_expert_outputs = None
             if self.need_ama_expert:
@@ -850,8 +850,8 @@ class CoSecCorrModel(PreTrainedModel):
             sec_model_kwargs = self.sec_model._update_model_kwargs_for_generation(
                 sec_outputs, sec_model_kwargs, is_encoder_decoder=self.sec_model.config.is_encoder_decoder
             )
-            fc_model_kwargs = self.fc_model._update_model_kwargs_for_generation(
-                fc_outputs, fc_model_kwargs, is_encoder_decoder=self.fc_model.config.is_encoder_decoder
+            corr_model_kwargs = self.corr_model._update_model_kwargs_for_generation(
+                corr_outputs, corr_model_kwargs, is_encoder_decoder=self.corr_model.config.is_encoder_decoder
             )
             
             if self.need_ama_expert:
@@ -861,7 +861,7 @@ class CoSecCorrModel(PreTrainedModel):
             
             # 3. get next token logits of expert models
             sec_next_token_logits = sec_outputs.logits[:, -1, :].to(copy=True, dtype=torch.float32, device=input_ids.device)
-            fc_next_token_logits = fc_outputs.logits[:, -1, :].to(copy=True, dtype=torch.float32, device=input_ids.device)
+            corr_next_token_logits = corr_outputs.logits[:, -1, :].to(copy=True, dtype=torch.float32, device=input_ids.device)
             ama_expert_next_token_logits = ama_expert_outputs.logits[:, -1, :].to(copy=True, dtype=torch.float32, device=input_ids.device) \
                 if self.need_ama_expert else None
             
@@ -871,13 +871,13 @@ class CoSecCorrModel(PreTrainedModel):
                 # next token logits
                 base_next_token_logits=next_token_logits, 
                 sec_next_token_logits=sec_next_token_logits, 
-                fc_next_token_logits=fc_next_token_logits,
+                corr_next_token_logits=corr_next_token_logits,
                 ama_sec_next_token_logits=ama_expert_next_token_logits,
-                ama_fc_next_token_logits=copy.deepcopy(ama_expert_next_token_logits),
+                ama_corr_next_token_logits=copy.deepcopy(ama_expert_next_token_logits),
                 # logits processor
                 base_logits_processor=logits_processor, 
                 sec_logits_processor=sec_logits_processor,
-                fc_logits_processor=fc_logits_processor
+                corr_logits_processor=corr_logits_processor
             )
             # <======================================================= [MOD]
 
