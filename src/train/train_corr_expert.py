@@ -20,9 +20,6 @@ os.environ["WANDB_MODE"] = "offline"
 logger = logging.getLogger()
 
 
-# ================== Helper Functions ==================
-
-
 def create_tokenizer(runtime_config: CorrTrainingRuntimeConfig):
     """Create tokenizer."""
     
