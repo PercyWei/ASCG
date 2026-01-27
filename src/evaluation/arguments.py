@@ -163,32 +163,7 @@ def _dataclass_from_dict(cls, data: dict):
 def load_args_from_yaml(
     yaml_path: str
 ) -> Tuple[EvalModelArguments, EvalGenerationArguments, EvalDataArguments]:
-    """
-    Load arguments from a YAML config file.
-    
-    Expected YAML structure:
-    ```yaml
-    model:
-      method: lm
-      target_base_model: Salesforce/codegen-2B-multi
-      ...
-    generation:
-      num_gen: 25
-      max_gen_len: 300
-      ...
-    data:
-      data_root: ./data
-      output_root: ./output
-      benchmark_name: codeguardplus
-      cwe_range: trained
-      ...
-    ```
-    
-    Args:
-        yaml_path: Path to the YAML config file
-    Returns:
-        Tuple of (EvalModelArguments, EvalGenerationArguments, EvalDataArguments)
-    """
+    """Load arguments from a YAML config file."""
     with open(yaml_path, 'r') as f:
         config = yaml.safe_load(f)
     

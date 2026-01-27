@@ -3,25 +3,16 @@ import sys
 import logging
 import wandb
 from functools import partial
-from typing import Optional, List
-from dataclasses import dataclass, field
 
 import torch
 from peft import LoraConfig, TaskType, get_peft_model
-from transformers import (
-    set_seed,
-    HfArgumentParser, 
-    TrainingArguments,
-    AutoTokenizer, 
-    AutoModelForCausalLM, 
-    Trainer
-)
+from transformers import set_seed, AutoTokenizer, AutoModelForCausalLM, Trainer
 from trl import DPOTrainer, DPOConfig
 
-from utils import CWES_TRAINED
 from train._utils import get_lora_target_modules
 from train.data_process import build_sec_dataset, sft_collate_fn
 from train.trainer import SecTrainer
+from train.arguments import TrainingRuntimeConfig, load_args_from_yaml, build_runtime_config
 
 
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
@@ -31,102 +22,38 @@ os.environ["WANDB_MODE"] = "offline"
 logger = logging.getLogger()
 
 
-# ================== Dataclass Arguments ==================
-
-
-@dataclass
-class ModelArguments:
-    """Model related parameters."""
-    
-    base_model: str = field(metadata={"help": "Path or HuggingFace Hub name of the base model"})
-
-
-@dataclass
-class DataArguments:
-    """Dataset related parameters."""
-    
-    train_dir: str = field(default="./data/sven/train")
-    val_dir: str = field(default="./data/sven/val")
-    vul_types: List[str] = field(default_factory=lambda: CWES_TRAINED)
-    max_num_tokens: int = field(default=1024)
-
-
-@dataclass
-class LoraArguments:
-    """LoRA related parameters."""
-    
-    lora_rank: int = field(default=8)
-    lora_alpha: int = field(default=16)
-    lora_dropout: float = field(default=0.05)
-
-
-@dataclass
-class StandardTrainingArguments(TrainingArguments):
-    """Standard training arguments"""
-    
-    remove_unused_columns: bool = field(default=False)               # Do not remove unused columns for Trainer.forward method
-    report_to: List[str] = field(default_factory=lambda: ["wandb"])  # Report to wandb by default
-
-
-@dataclass
-class CustomTrainingArguments:
-    """Custom training arguments."""
-    
-    strategy: str = field(default="sft")
-    beta: float = field(default=0.3)
-    
-    def __post_init__(self):
-        if self.strategy not in ["sft", "dpo"]:
-            raise ValueError(f"strategy must be 'sft' or 'dpo', but got: {self.strategy}")
-
-
 # ================== Helper Functions ==================
 
 
-def parse_args() -> tuple[ModelArguments, DataArguments, LoraArguments, TrainingArguments, CustomTrainingArguments]:
-    """Parse command line arguments or load from config file."""
-    
-    parser = HfArgumentParser((ModelArguments, DataArguments, LoraArguments, TrainingArguments, CustomTrainingArguments))
-    
-    if len(sys.argv) == 2 and sys.argv[1].endswith((".json", ".yaml", ".yml")):
-        # Load from configuration file
-        model_args, data_args, lora_args, training_args, custom_training_args = parser.parse_json_file(json_file=os.path.abspath(sys.argv[1]))
-    else:
-        # Parse from command line
-        model_args, data_args, lora_args, training_args, custom_training_args = parser.parse_args_into_dataclasses()
-    
-    os.makedirs(training_args.output_dir, exist_ok=True)
-    
-    return model_args, data_args, lora_args, training_args, custom_training_args
-
-
-def create_tokenizer(model_args: ModelArguments, custom_training_args: CustomTrainingArguments):
+def create_tokenizer(runtime_config: TrainingRuntimeConfig):
     """Create tokenizer according to strategy."""
     
-    tokenizer = AutoTokenizer.from_pretrained(model_args.base_model)
+    tokenizer = AutoTokenizer.from_pretrained(runtime_config.base_model)
     
     if tokenizer.eos_token_id is None:
         tokenizer.eos_token_id = tokenizer.bos_token_id
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token_id = tokenizer.eos_token_id
         
-    if custom_training_args.strategy == 'dpo':
+    if runtime_config.strategy == 'dpo':
         tokenizer.padding_side = 'left'
+    
+    return tokenizer
 
 
-def create_lora_model(model_args: ModelArguments, lora_args: LoraArguments):
+def create_lora_model(runtime_config: TrainingRuntimeConfig):
     """Create LoRA model."""
     
     logger.info("Creating LoRA model ...")
     
-    model = AutoModelForCausalLM.from_pretrained(model_args.base_model, device_map='auto')
+    model = AutoModelForCausalLM.from_pretrained(runtime_config.base_model, device_map='auto')
     lora_config = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
         inference_mode=False,
-        r=lora_args.lora_rank,
-        lora_alpha=lora_args.lora_alpha,
-        lora_dropout=lora_args.lora_dropout,
-        target_modules=get_lora_target_modules(model_args.base_model),
+        r=runtime_config.lora_rank,
+        lora_alpha=runtime_config.lora_alpha,
+        lora_dropout=runtime_config.lora_dropout,
+        target_modules=get_lora_target_modules(runtime_config.base_model),
         bias='none'
     )
     model = get_peft_model(model, lora_config)
@@ -156,18 +83,18 @@ def create_ref_model(model):
     return ref_model
 
 
-def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dataset, training_args, custom_args) -> Trainer:
+def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dataset, runtime_config: TrainingRuntimeConfig) -> Trainer:
     """Create Trainer according to strategy."""
     
     if strategy == 'sft':
         data_collator = partial(sft_collate_fn, tokenizer=tokenizer)
         
-        training_args.remove_unused_columns = False
+        runtime_config.remove_unused_columns = False
         
         return SecTrainer(
             model=model, 
             ref_model=ref_model,
-            args=training_args,
+            args=runtime_config.training_args,
             train_dataset=train_dataset, 
             eval_dataset=val_dataset,
             data_collator=data_collator,
@@ -176,8 +103,8 @@ def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dat
     
     elif strategy == 'dpo':
         dpo_config = DPOConfig(
-            beta=custom_args.beta,
-            **training_args.to_dict()
+            beta=runtime_config.beta,
+            **runtime_config.training_args.to_dict()
         )
         
         return DPOTrainer(
@@ -194,76 +121,90 @@ def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dat
 
 
 def main():
-
-    model_args, data_args, lora_args, training_args, custom_training_args = parse_args()
+    # Load arguments from YAML file or command line arguments
+    yaml_path = None
+    if len(sys.argv) >= 2 and sys.argv[1].endswith((".yaml", ".yml")) and os.path.exists(sys.argv[1]):
+        yaml_path = sys.argv[1]
     
+    model_args, data_args, lora_args, training_args, custom_args = load_args_from_yaml(yaml_path)
+    
+    # Build runtime config
+    runtime_config = build_runtime_config(model_args, data_args, lora_args, training_args, custom_args)
+    
+    # Setup logging
     logging.basicConfig(
         format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
         datefmt="%m/%d/%Y %H:%M:%S",
         handlers=[logging.StreamHandler(sys.stdout)],
     )
     
-    set_seed(training_args.seed)
+    # Log configuration
+    runtime_config.log(logger)
+    
+    # Create output directory and save config
+    os.makedirs(runtime_config.output_dir, exist_ok=True)
+    runtime_config.save()
+    
+    set_seed(runtime_config.seed)
 
     # Tokenizer
-    tokenizer = create_tokenizer(model_args, custom_training_args)
+    tokenizer = create_tokenizer(runtime_config)
     
     # Model (LoRA) and reference model
-    model = create_lora_model(model_args, lora_args)
+    model = create_lora_model(runtime_config)
     model.print_trainable_parameters()
     ref_model = create_ref_model(model)
 
     # Resume
     checkpoint = None
-    if model_args.resume_from_checkpoint is not None:
-        checkpoint = model_args.resume_from_checkpoint
-    elif os.path.isdir(training_args.output_dir):
+    if runtime_config.resume_from_checkpoint is not None:
+        checkpoint = runtime_config.resume_from_checkpoint
+    elif os.path.isdir(runtime_config.output_dir):
         from transformers.trainer_utils import get_last_checkpoint
-        checkpoint = get_last_checkpoint(training_args.output_dir)
+        checkpoint = get_last_checkpoint(runtime_config.output_dir)
 
     # Dataset
     train_dataset, val_dataset = build_sec_dataset(
         tokenizer=tokenizer,
-        strategy=custom_training_args.strategy,
-        train_dir=data_args.train_dir,
-        val_dir=data_args.val_dir,
-        vul_types=data_args.vul_types,
+        strategy=runtime_config.strategy,
+        train_dir=runtime_config.train_dir,
+        val_dir=runtime_config.val_dir,
+        vul_types=runtime_config.vul_types,
         train_data_num=None,
         val_data_num=None,
-        max_num_tokens=data_args.max_num_tokens,
-        seed=training_args.seed
+        max_num_tokens=runtime_config.max_num_tokens,
+        seed=runtime_config.seed
     )
     
     # Initialize wandb
     wandb.init(
         project="security-training",
-        name=f"{model_args.base_model.split('/')[-1]}_{custom_training_args.strategy}",
+        name=f"{runtime_config.base_model.split('/')[-1]}_{runtime_config.strategy}",
         group="ASCG",
         tags=["security", "lora", "code-generation"],
         config={
-            "model/base_model": model_args.base_model,
+            "model/base_model": runtime_config.base_model,
             "model/trainable_params": sum(p.numel() for p in model.parameters() if p.requires_grad),
             "model/total_params": sum(p.numel() for p in model.parameters()),
             "dataset/train_size": len(train_dataset),
             "dataset/val_size": len(val_dataset) if val_dataset else 0,
-            "dataset/max_num_tokens": data_args.max_num_tokens,
-            "lora/rank": lora_args.lora_rank,
-            "lora/alpha": lora_args.lora_alpha,
-            "lora/dropout": lora_args.lora_dropout,
-            "seed": training_args.seed
+            "dataset/max_num_tokens": runtime_config.max_num_tokens,
+            "lora/rank": runtime_config.lora_rank,
+            "lora/alpha": runtime_config.lora_alpha,
+            "lora/dropout": runtime_config.lora_dropout,
+            "seed": runtime_config.seed
         }
     )
     
     # Training
     trainer = create_trainer(
-        strategy=custom_training_args.strategy,
+        strategy=runtime_config.strategy,
         model=model,
         ref_model=ref_model,
         tokenizer=tokenizer,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
-        training_args=training_args,
-        custom_args=custom_training_args
+        runtime_config=runtime_config
     )
     trainer.train(resume_from_checkpoint=checkpoint)    
     
