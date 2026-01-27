@@ -152,7 +152,7 @@ def load_args_from_yaml(
     ))
     
     if yaml_path and os.path.exists(yaml_path):
-        model_args, data_args, lora_args, training_args, custom_args = parser.parse_yaml_file(yaml_path=yaml_path)
+        model_args, data_args, lora_args, training_args, custom_args = parser.parse_yaml_file(yaml_path)
     else:
         model_args, data_args, lora_args, training_args, custom_args = parser.parse_args_into_dataclasses()
     
