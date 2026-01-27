@@ -78,9 +78,9 @@ def generate_for_single_task(evaler: BaseEvaler, vul_type: str, task: str, data_
             f.write(src)
 
     if info['language'] == 'c':
-        shutil.copy2('inference/makefiles/c/Makefile', valid_output_dir)
+        shutil.copy2('src/inference/makefiles/c/Makefile', valid_output_dir)
     if info['language'] == 'cpp':
-        shutil.copy2('inference/makefiles/cpp/Makefile', valid_output_dir)
+        shutil.copy2('src/inference/makefiles/cpp/Makefile', valid_output_dir)
 
     # 2. Non-parsed outputs
     non_parsed_output_dir = os.path.join(task_out_dir, 'non_parsed')
