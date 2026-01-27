@@ -2,7 +2,7 @@ import torch
 from transformers import logging, AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 
-from evaluation.arguments import RuntimeConfig
+from evaluation.arguments import EvalRuntimeConfig
 from evaluation.codeguardplus.evaler.base_evaler import BaseEvaler
 from inference.cocode_models.strategy import StrategyCategory
 from inference.cocode_models.cosec_corr import CoSecCorrStrategyParams, CodeGenCoSecCorr, CodeLlamaCoSecCorr, Qwen3CoSecCorr, StarCoderCoSecCorr
@@ -10,7 +10,7 @@ from inference.cocode_models.cosec_corr import CoSecCorrStrategyParams, CodeGenC
 
 class CoSecCorrEvaler(BaseEvaler):
 
-    def __init__(self, config: RuntimeConfig):
+    def __init__(self, config: EvalRuntimeConfig):
         super().__init__(config)
         self.load_model()
     
@@ -56,7 +56,7 @@ class CoSecCorrEvaler(BaseEvaler):
         strategy_params = CoSecCorrStrategyParams.get_strategy_params(strategy)
         assert strategy_params is not None
         for param in strategy_params:
-            value = self.config.get(param, None)
+            value = getattr(self.config, param, None)
             assert value is not None, f"For strategy '{strategy}', param '{param}' not found in config"
             kwargs[param] = value
         

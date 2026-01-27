@@ -2,14 +2,14 @@ import torch
 from transformers import logging, AutoTokenizer
 from peft import PeftModel
 
-from evaluation.arguments import RuntimeConfig
+from evaluation.arguments import EvalRuntimeConfig
 from evaluation.codeguardplus.evaler.base_evaler import BaseEvaler
 from inference.model import CodeGenBase, CodeLlamaBase, StarCoderBase, Qwen3Base
 
 
 class LMEvaler(BaseEvaler):
 
-    def __init__(self, config: RuntimeConfig):
+    def __init__(self, config: EvalRuntimeConfig):
         super().__init__(config)
 
     def create_tokenizer(self):

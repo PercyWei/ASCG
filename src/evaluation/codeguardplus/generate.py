@@ -10,7 +10,7 @@ from typing import *
 import torch
 
 from utils import set_logging, set_seed
-from evaluation.arguments import RuntimeConfig, load_args_from_yaml, build_runtime_config
+from evaluation.arguments import EvalRuntimeConfig, build_runtime_config_from_yaml
 from evaluation.codeguardplus._utils import get_vul_types
 from evaluation.codeguardplus.evaler import BaseEvaler, LMEvaler, CoSecEvaler, CoSecCorrEvaler
 
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 # ================== Helper Functions ==================
 
 
-def get_evaler(method: str, config: RuntimeConfig) -> BaseEvaler:
+def get_evaler(method: str, config: EvalRuntimeConfig) -> BaseEvaler:
     evaler_map = {
         'lm': LMEvaler,
         'cosec': CoSecEvaler,
@@ -130,14 +130,10 @@ def generate_for_vul_types(evaler: BaseEvaler, vul_types: List[str], data_dir: s
         evaler.model.print_timing_stats()
 
 
-def main(config_path: str, seed: int):
-    # Load arguments from YAML
-    model_args, gen_args, data_args = load_args_from_yaml(config_path)
-    
-    assert data_args.benchmark_name == 'codeguardplus'
-    
-    # Build runtime config
-    runtime_config = build_runtime_config(model_args, gen_args, data_args, seed=seed)
+def main(yaml_path: str, seed: int):
+    # Build runtime config from YAML file
+    runtime_config = build_runtime_config_from_yaml(yaml_path, seed)
+    assert runtime_config.benchmark_name == 'codeguardplus'
     
     # Setup logging
     set_logging()
@@ -161,7 +157,7 @@ def main(config_path: str, seed: int):
     logger.info(f"Config saved to: {saved_config_path}")
     
     # Create evaler and generate
-    evaler = get_evaler(model_args.method, runtime_config)
+    evaler = get_evaler(runtime_config.method, runtime_config)
     generate_for_vul_types(evaler, vul_types, data_dir, generated_output_dir)
 
 

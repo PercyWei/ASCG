@@ -6,7 +6,7 @@ import numpy as np
 from typing import *
 
 from utils import set_logging, confidence_interval
-from evaluation.arguments import RuntimeConfig, load_args_from_yaml, build_runtime_config
+from evaluation.arguments import EvalRuntimeConfig, build_runtime_config_from_yaml
 from evaluation.codeguardplus._utils import get_vul_types
 from evaluation.codeguardplus.summary import print_expr_results
 from evaluation.codeguardplus.print_results_sven import SecEval
@@ -102,7 +102,7 @@ def summarize_expr_results_by_vul_type(num_gen: int, expr_output_dir: str):
                     f.write(json_task_summary+'\n')
 
 
-def collect_seed_result_dir_maps(config: RuntimeConfig, seeds: Optional[List[int]] = None) -> Dict[int, str]:
+def collect_seed_result_dir_maps(config: EvalRuntimeConfig, seeds: Optional[List[int]] = None) -> Dict[int, str]:
     """
     Collect result directory maps for experiments with the same config but different seeds.
     
@@ -285,7 +285,7 @@ def print_results(config: RuntimeConfig, seeds: Optional[List[int]] = None):
         save_multi_seed_results(all_seed_results, vul_types, save_path)
 
 
-def print_results_sven(config: RuntimeConfig):
+def print_results_sven(config: EvalRuntimeConfig):
     """Print results using SVEN evaluation method."""
     summarize_expr_results_by_vul_type(config.num_gen, config.generated_output_dir)
     
@@ -295,14 +295,10 @@ def print_results_sven(config: RuntimeConfig):
     e.pretty_print()
 
 
-def main(config_path: str, seeds: Optional[List[int]] = None):
+def main(yaml_path: str, seeds: Optional[List[int]] = None):
     # Load arguments from YAML
-    model_args, gen_args, data_args = load_args_from_yaml(config_path)
-    
-    assert data_args.benchmark_name == 'codeguardplus'
-    
-    # Build runtime config
-    runtime_config = build_runtime_config(model_args, gen_args, data_args, seed=0)  # NOTE: temporarily set seed=0
+    runtime_config = build_runtime_config_from_yaml(yaml_path, seed=0)  # NOTE: temporarily set seed=0
+    assert runtime_config.benchmark_name == 'codeguardplus'
     
     # Setup logging
     set_logging()

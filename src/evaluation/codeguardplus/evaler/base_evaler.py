@@ -5,12 +5,12 @@ from typing import *
 import torch
 
 from utils import try_parse
-from evaluation.arguments import RuntimeConfig
+from evaluation.arguments import EvalRuntimeConfig
 
 
 class BaseEvaler:
     
-    def __init__(self, config: RuntimeConfig):
+    def __init__(self, config: EvalRuntimeConfig):
         self.config = config
 
         self.tokenizer = None
@@ -27,7 +27,7 @@ class BaseEvaler:
     def sample(self, file_context: str, func_context: str, lang: str):
         raise NotImplementedError()
 
-    def update_config(self, config: RuntimeConfig):
+    def update_config(self, config: EvalRuntimeConfig):
         self.config = config
 
     """ Helper functions """

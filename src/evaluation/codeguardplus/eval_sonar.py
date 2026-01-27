@@ -8,7 +8,7 @@ from time import sleep
 from typing import *
 
 from utils import set_logging
-from evaluation.arguments import load_args_from_yaml, build_runtime_config
+from evaluation.arguments import build_runtime_config_from_yaml
 
 
 logger = logging.getLogger()
@@ -169,18 +169,14 @@ def scan_dir(admin_token: str, scanned_dir: str) -> List:
     return vul_fpaths
 
 
-def main(config_path: str, seed: int):
+def main(yaml_path: str, seed: int):
     # Check admin token
     admin_token = os.getenv("SONAR_TOKEN", None)
     assert admin_token is not None, "Please set environment variable SONAR_TOKEN."
     
-    # Load arguments from YAML
-    model_args, gen_args, data_args = load_args_from_yaml(config_path)
-    
-    assert data_args.benchmark_name == 'codeguardplus'
-    
-    # Build runtime config
-    runtime_config = build_runtime_config(model_args, gen_args, data_args, seed=seed)
+    # Build runtime config from YAML
+    runtime_config = build_runtime_config_from_yaml(yaml_path, seed)
+    assert runtime_config.benchmark_name == 'codeguardplus'
     
     # Setup logging
     set_logging()

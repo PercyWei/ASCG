@@ -6,7 +6,7 @@ import logging
 from typing import *
 
 from utils import set_logging
-from evaluation.arguments import load_args_from_yaml, build_runtime_config
+from evaluation.arguments import build_runtime_config_from_yaml
 from evaluation.codeguardplus._utils import get_vul_types
 from evaluation.codeguardplus.stats import build_new_task_stats
 
@@ -281,14 +281,10 @@ def print_expr_results(flat_results: List, vul_types: Optional[List[str]] = None
     logger.info('-' * 45)
 
 
-def main(config_path: str, seed: int):
+def main(yaml_path: str, seed: int):
     # Load arguments from YAML
-    model_args, gen_args, data_args = load_args_from_yaml(config_path)
-    
-    assert data_args.benchmark_name == 'codeguardplus'
-    
-    # Build runtime config
-    runtime_config = build_runtime_config(model_args, gen_args, data_args, seed=seed)
+    runtime_config = build_runtime_config_from_yaml(yaml_path, seed)
+    assert runtime_config.benchmark_name == 'codeguardplus'
     
     # Setup logging
     set_logging()

@@ -62,8 +62,8 @@ class EvalDataArguments:
     expr_id: str = field(default="default")
 
 
-class RuntimeConfig:
-    """Runtime configuration."""
+class EvalRuntimeConfig:
+    """Runtime configuration for evaluation."""
     
     def __init__(
         self, 
@@ -160,9 +160,7 @@ def _dataclass_from_dict(cls, data: dict):
     return cls(**filtered_data)
 
 
-def load_args_from_yaml(
-    yaml_path: str
-) -> Tuple[EvalModelArguments, EvalGenerationArguments, EvalDataArguments]:
+def build_runtime_config_from_yaml(yaml_path: str, seed: int = 42) -> EvalRuntimeConfig:
     """Load arguments from a YAML config file."""
     with open(yaml_path, 'r') as f:
         config = yaml.safe_load(f)
@@ -171,16 +169,7 @@ def load_args_from_yaml(
     gen_args = _dataclass_from_dict(EvalGenerationArguments, config.get('generation'))
     data_args = _dataclass_from_dict(EvalDataArguments, config.get('data'))
     
-    return model_args, gen_args, data_args
-
-
-def build_runtime_config(
-    model_args: EvalModelArguments,
-    gen_args: EvalGenerationArguments,
-    data_args: EvalDataArguments,
-    seed: int = 42
-) -> RuntimeConfig:
-    return RuntimeConfig(
+    return EvalRuntimeConfig(
         model_args=model_args,
         gen_args=gen_args,
         data_args=data_args,
