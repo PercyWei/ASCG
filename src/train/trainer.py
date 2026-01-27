@@ -82,6 +82,9 @@ class SecTrainer(Trainer):
             param.requires_grad = False
         self.ref_model.to(self.args.device)
         
+        self._eval_lm_losses = []
+        self._eval_kl_losses = []
+        
         logger.info("SecOrigTrainer initialized with reference model on device: %s", self.args.device)
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
@@ -129,15 +132,45 @@ class SecTrainer(Trainer):
         loss = lm_loss + kl_loss
         
         # Log detailed loss metrics
-        self.log({
-            "train/loss": loss.item(),
-            "train/lm_loss": lm_loss.item(),
-            "train/kl_loss": kl_loss.item()
-        })
+        if model.training:
+            # Training: log immediately
+            self.log({
+                "lm_loss": lm_loss.item(),
+                "kl_loss": kl_loss.item()
+            })
+        else:
+            # Evaluation: accumulate for later aggregation
+            self._eval_lm_losses.append(lm_loss.item())
+            self._eval_kl_losses.append(kl_loss.item())
         
         if return_outputs:
             return (loss, outputs)
         return loss
+    
+    def prediction_step(self, model, inputs, prediction_loss_only, ignore_keys=None):
+        model.eval()
+        with torch.no_grad():
+            loss = self.compute_loss(model, inputs)
+        return (loss, None, None)
+    
+    def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
+        # Clear accumulated losses before evaluation
+        self._eval_lm_losses = []
+        self._eval_kl_losses = []
+        
+        # Run standard evaluation
+        output = super().evaluate(eval_dataset, ignore_keys, metric_key_prefix)
+        
+        # Add custom metrics and log them to wandb
+        if self._eval_lm_losses:
+            custom_metrics = {
+                f"{metric_key_prefix}_lm_loss": sum(self._eval_lm_losses) / len(self._eval_lm_losses),
+                f"{metric_key_prefix}_kl_loss": sum(self._eval_kl_losses) / len(self._eval_kl_losses)
+            }
+            output.update(custom_metrics)
+            self.log(custom_metrics)
+        
+        return output
 
 
 class CorrTrainer(Trainer):

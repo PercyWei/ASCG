@@ -178,7 +178,7 @@ def main():
     
     # Initialize wandb
     wandb.init(
-        project="security-training",
+        project="Security-Expert-Training",
         name=f"{runtime_config.base_model.split('/')[-1]}_{runtime_config.strategy}",
         group="ASCG",
         tags=["security", "lora", "code-generation"],
