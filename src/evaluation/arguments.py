@@ -7,6 +7,9 @@ from dataclasses import dataclass, field, fields, asdict
 import torch
 
 
+# ================== Arguments ==================
+
+
 @dataclass
 class EvalModelArguments:
     """Model related parameters."""
@@ -62,21 +65,42 @@ class EvalDataArguments:
     expr_id: str = field(default="default")
 
 
+@dataclass
+class EvalStrategyArguments:
+    """Strategy related parameters."""
+    
+    # CoSec & CoSecCorr
+    r_threshold: float = field(default=None)
+    beta: float = field(default=None)
+    # CoSecCorr
+    sec_r_threshold: float = field(default=None)
+    corr_r_threshold: float = field(default=None)
+    sec_weight: float = field(default=None)
+    corr_weight: float = field(default=None)
+    sec_beta: float = field(default=None)
+    corr_beta: float = field(default=None)
+
+
+# ================== Runtime Config ==================
+
+
 class EvalRuntimeConfig:
     """Runtime configuration for evaluation."""
     
     def __init__(
         self, 
+        data_args: EvalDataArguments,
         model_args: EvalModelArguments, 
         gen_args: EvalGenerationArguments,
-        data_args: EvalDataArguments,
+        strategy_args: EvalStrategyArguments,
         device=None,
         seed=None
     ):
         # 1. Model, Generation, and Data Arguments
+        self.data_args = data_args
         self.model_args = model_args
         self.gen_args = gen_args
-        self.data_args = data_args
+        self.strategy_args = strategy_args
         
         # 2. Runtime Infos
         self.device = device
@@ -91,7 +115,7 @@ class EvalRuntimeConfig:
         self.result_output_dir = os.path.join(self.expr_output_dir, 'result')
 
     def __getattr__(self, name):
-        for args in [self.model_args, self.gen_args, self.data_args]:
+        for args in [self.data_args, self.model_args, self.gen_args, self.strategy_args]:
             if hasattr(args, name):
                 return getattr(args, name)
         raise AttributeError(f"'RuntimeConfig' object has no attribute '{name}'")
@@ -103,9 +127,10 @@ class EvalRuntimeConfig:
         logger.info("=" * 20 + " Runtime Configuration " + "=" * 20)
         
         sections = {
+            "Data Arguments": self.data_args,
             "Model Arguments": self.model_args,
             "Generation Arguments": self.gen_args,
-            "Data Arguments": self.data_args
+            "Strategy Arguments": self.strategy_args
         }
 
         for title, args_obj in sections.items():
@@ -127,9 +152,10 @@ class EvalRuntimeConfig:
 
     def save(self) -> str:
         final_config = {
+            "data_args": asdict(self.data_args),
             "model_args": asdict(self.model_args),
             "gen_args": asdict(self.gen_args),
-            "data_args": asdict(self.data_args),
+            "strategy_args": asdict(self.strategy_args),
             "runtime_info": {
                 "seed": self.seed,
                 "device": str(self.device) if self.device else "cpu",
@@ -165,14 +191,16 @@ def build_runtime_config_from_yaml(yaml_path: str, seed: int = 42) -> EvalRuntim
     with open(yaml_path, 'r') as f:
         config = yaml.safe_load(f)
     
+    data_args = _dataclass_from_dict(EvalDataArguments, config.get('data'))
     model_args = _dataclass_from_dict(EvalModelArguments, config.get('model'))
     gen_args = _dataclass_from_dict(EvalGenerationArguments, config.get('generation'))
-    data_args = _dataclass_from_dict(EvalDataArguments, config.get('data'))
+    strategy_args = _dataclass_from_dict(EvalStrategyArguments, config.get('strategy'))
     
     return EvalRuntimeConfig(
+        data_args=data_args,
         model_args=model_args,
         gen_args=gen_args,
-        data_args=data_args,
+        strategy_args=strategy_args,
         device=torch.device('cuda' if torch.cuda.is_available() else 'cpu'),
         seed=seed
     )
