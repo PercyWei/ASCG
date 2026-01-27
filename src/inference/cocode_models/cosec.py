@@ -14,13 +14,13 @@ from transformers import (
 from transformers.generation.logits_process import *
 from transformers.generation.utils import *
 
-from inference.cocode_models.utils import StrategyCategory
+from inference.cocode_models.strategy import StrategyCategory
 
 
 logger = logging.get_logger(__name__)
 
 
-class StrategyParams:
+class CoSecStrategyParams:
     
     PROB_RATIO = ['r_threshold']
     LOGIT_TUNING = ['beta']

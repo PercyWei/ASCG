@@ -14,13 +14,13 @@ from transformers import (
 from transformers.generation.logits_process import *
 from transformers.generation.utils import *
 
-from inference.cocode_models.utils import StrategyCategory
+from inference.cocode_models.strategy import StrategyCategory
 
 
 logger = logging.get_logger(__name__)
 
 
-class StrategyParams:
+class CoSecCorrStrategyParams:
     
     PROB_RATIO = ['sec_r_threshold', 'corr_r_threshold']
     PROB_WEIGHT = ['sec_weight', 'corr_weight']
