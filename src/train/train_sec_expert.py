@@ -12,7 +12,7 @@ from trl import DPOTrainer, DPOConfig
 from train._utils import get_lora_target_modules
 from train.data_process import build_sec_dataset, sft_collate_fn
 from train.trainer import SecTrainer
-from train.arguments import TrainingRuntimeConfig, load_args_from_yaml, build_runtime_config
+from train.arguments import SecTrainingRuntimeConfig, build_sec_runtime_config_from_yaml
 
 
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
@@ -25,7 +25,7 @@ logger = logging.getLogger()
 # ================== Helper Functions ==================
 
 
-def create_tokenizer(runtime_config: TrainingRuntimeConfig):
+def create_tokenizer(runtime_config: SecTrainingRuntimeConfig):
     """Create tokenizer according to strategy."""
     
     tokenizer = AutoTokenizer.from_pretrained(runtime_config.base_model)
@@ -41,7 +41,7 @@ def create_tokenizer(runtime_config: TrainingRuntimeConfig):
     return tokenizer
 
 
-def create_lora_model(runtime_config: TrainingRuntimeConfig):
+def create_lora_model(runtime_config: SecTrainingRuntimeConfig):
     """Create LoRA model."""
     
     logger.info("Creating LoRA model ...")
@@ -83,7 +83,7 @@ def create_ref_model(model):
     return ref_model
 
 
-def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dataset, runtime_config: TrainingRuntimeConfig) -> Trainer:
+def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dataset, runtime_config: SecTrainingRuntimeConfig) -> Trainer:
     """Create Trainer according to strategy."""
     
     if strategy == 'sft':
@@ -121,15 +121,12 @@ def create_trainer(strategy, model, ref_model, tokenizer, train_dataset, val_dat
 
 
 def main():
-    # Load arguments from YAML file or command line arguments
+    # Build runtime config from YAML file or command line arguments
     yaml_path = None
     if len(sys.argv) >= 2 and sys.argv[1].endswith((".yaml", ".yml")) and os.path.exists(sys.argv[1]):
         yaml_path = sys.argv[1]
-    
-    model_args, data_args, lora_args, training_args, custom_args = load_args_from_yaml(yaml_path)
-    
-    # Build runtime config
-    runtime_config = build_runtime_config(model_args, data_args, lora_args, training_args, custom_args)
+        
+    runtime_config = build_sec_runtime_config_from_yaml(yaml_path)
     
     # Setup logging
     logging.basicConfig(
