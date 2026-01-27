@@ -18,6 +18,7 @@ from transformers import (
 )
 from trl import DPOTrainer, DPOConfig
 
+from utils import CWES_TRAINED
 from train._utils import get_lora_target_modules
 from train.data_process import build_sec_dataset, sft_collate_fn
 from train.trainer import SecTrainer
@@ -38,7 +39,6 @@ class ModelArguments:
     """Model related parameters."""
     
     base_model: str = field(metadata={"help": "Path or HuggingFace Hub name of the base model"})
-    resume_from_checkpoint: Optional[str] = field(default=None)
 
 
 @dataclass
