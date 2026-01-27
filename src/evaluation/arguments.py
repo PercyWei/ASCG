@@ -36,10 +36,6 @@ class EvalModelArguments:
 class EvalGenerationArguments:
     """Generation related parameters."""
     
-    co_decoding_strategy: str = field(
-        default="prob_ratio", 
-        metadata={"help": "'prob_ratio', 'prob_weight', 'prob_weight_ratio', 'logit_tuning', 'logit_tuning_kl', 'logit_tuning_entropy_diff'."}
-    )
     num_gen: int = field(default=25)
     max_gen_len: int = field(default=300)
     # For target model
@@ -68,6 +64,11 @@ class EvalDataArguments:
 @dataclass
 class EvalStrategyArguments:
     """Strategy related parameters."""
+    
+    co_decoding_strategy: str = field(
+        default=None, 
+        metadata={"help": "'prob_ratio', 'prob_weight', 'prob_weight_ratio', 'logit_tuning', 'logit_tuning_kl', 'logit_tuning_entropy_diff'."}
+    )
     
     # CoSec & CoSecCorr
     r_threshold: float = field(default=None)
