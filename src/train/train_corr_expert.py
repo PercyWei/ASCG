@@ -16,7 +16,7 @@ from transformers import (
     Trainer
 )
 
-from train.utils import get_lora_target_modules
+from train._utils import get_lora_target_modules
 from train.data_process import build_corr_dataset, sft_collate_fn
 from train.trainer import CorrTrainer
 

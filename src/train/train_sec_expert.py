@@ -18,8 +18,7 @@ from transformers import (
 )
 from trl import DPOTrainer, DPOConfig
 
-from constant import CWES_TRAINED
-from train.utils import get_lora_target_modules
+from train._utils import get_lora_target_modules
 from train.data_process import build_sec_dataset, sft_collate_fn
 from train.trainer import SecTrainer
 
