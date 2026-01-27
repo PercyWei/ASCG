@@ -61,6 +61,16 @@ class CustomTrainingArguments:
 class TrainingRuntimeConfig:
     """Runtime configuration for training."""
     
+    # Key fields from TrainingArguments to log and save
+    KEY_TRAINING_FIELDS = [
+        'resume_from_checkpoint', 'output_dir', 'num_train_epochs', 
+        'per_device_train_batch_size', 'gradient_accumulation_steps', 
+        'learning_rate', 'warmup_steps', 'lr_scheduler_type', 
+        'weight_decay', 'adam_epsilon', 'max_grad_norm', 
+        'logging_steps', 'save_strategy', 
+        'seed'
+    ]
+    
     def __init__(
         self, 
         model_args: ModelArguments, 
@@ -107,12 +117,7 @@ class TrainingRuntimeConfig:
         
         # Log key training arguments (TrainingArguments has many fields)
         logger.info("Training Arguments (key):")
-        key_fields = [
-            'output_dir', 'num_train_epochs', 'per_device_train_batch_size',
-            'gradient_accumulation_steps', 'learning_rate', 'warmup_steps',
-            'lr_scheduler_type', 'weight_decay', 'logging_steps', 'save_strategy', 'seed'
-        ]
-        for k in key_fields:
+        for k in self.KEY_TRAINING_FIELDS:
             if hasattr(self.training_args, k):
                 logger.info(f"  {k}: {getattr(self.training_args, k)}")
         
@@ -122,11 +127,16 @@ class TrainingRuntimeConfig:
         logger.info("=" * 71)
 
     def save(self) -> str:
+        # Only save key training arguments
         final_config = {
             "model_args": asdict(self.model_args),
             "data_args": asdict(self.data_args),
             "lora_args": asdict(self.lora_args),
-            "training_args": self.training_args.to_dict(),
+            "training_args": {
+                k: getattr(self.training_args, k) 
+                for k in self.KEY_TRAINING_FIELDS 
+                if hasattr(self.training_args, k)
+            },
             "custom_args": asdict(self.custom_args),
             "runtime_info": {"device": str(self.device)}
         }
