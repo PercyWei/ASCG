@@ -162,8 +162,6 @@ class CoSecCorrModel(PreTrainedModel):
             base_logits_processor: LogitsProcessorList
     ) -> torch.LongTensor:
         
-        select_start_time = time.perf_counter()
-        
         if self.strategy == "logit_tuning":
             adjusted_next_token_logits = base_next_token_logits + \
                 self.sec_beta * (sec_next_token_logits - ama_sec_next_token_logits) + \
@@ -260,9 +258,6 @@ class CoSecCorrModel(PreTrainedModel):
         adjusted_probs = F.softmax(adjusted_next_token_scores, dim=-1)                             # [bsz, V]
         adjusted_next_tokens = torch.multinomial(adjusted_probs, num_samples=1)                    # [bsz, 1]
         next_tokens = adjusted_next_tokens.squeeze(1)
-        
-        select_end_time = time.perf_counter()
-        self.time_tracker['total_time'] += select_end_time - select_start_time
         
         return next_tokens
     
@@ -382,6 +377,8 @@ class CoSecCorrModel(PreTrainedModel):
             corr_logits_processor: LogitsProcessorList
     ) -> torch.LongTensor:
         
+        select_start_time = time.perf_counter()
+        
         strategy_category = StrategyCategory.get_strategy_category(self.strategy)
         
         if strategy_category == StrategyCategory.LOGIT:
@@ -413,6 +410,9 @@ class CoSecCorrModel(PreTrainedModel):
         else:
             raise ValueError(f"Not supported strategy: {self.strategy}")
 
+        select_end_time = time.perf_counter()
+        self.time_tracker['select_total_time'] += select_end_time - select_start_time
+        
         return next_tokens
     
     @torch.no_grad()
