@@ -94,54 +94,61 @@ class CoSecCorrModel(PreTrainedModel):
     
     def _init_timing_tracker(self):
         self.time_tracker = {
-            'total_time': 0.0, 
+            'select_total_time': 0.0, 
+            'step_total_time': 0.0,
             'call_count': 0
         }
+    
+    def reset_time_tracker(self):
+        self.time_tracker['select_total_time'] = 0.0
+        self.time_tracker['step_total_time'] = 0.0
+        self.time_tracker['call_count'] = 0
     
     def get_timing_stats(self):
         stats = {}
         
         if self.time_tracker['call_count'] > 0:
-            avg_time = self.time_tracker['total_time'] / self.time_tracker['call_count']
+            select_avg_time = self.time_tracker['select_total_time'] / self.time_tracker['call_count']
+            step_avg_time = self.time_tracker['step_total_time'] / self.time_tracker['call_count']
             stats = {
                 'call_count': self.time_tracker['call_count'],
-                'total_time_s': self.time_tracker['total_time'] ,
-                'total_time_ms': self.time_tracker['total_time'] * 1000,
-                'average_time_s': avg_time,
-                'average_time_ms': avg_time * 1000,
-                'average_time_us': avg_time * 1000000
+                'select_total_time': self.time_tracker['select_total_time'],
+                'select_average_time': select_avg_time,
+                'step_total_time': self.time_tracker['step_total_time'],
+                'step_average_time': step_avg_time,
             }
         else:
             stats = {
                 'call_count': 0,
-                'total_time_s': 0.0,
-                'total_time_ms': 0.0,
-                'average_time_s': 0.0,
-                'average_time_ms': 0.0,
-                'average_time_us': 0.0
+                'select_total_time': 0.0,
+                'select_average_time': 0.0,
+                'step_total_time': 0.0,
+                'step_average_time': 0.0,
             }
         
         return stats
     
-    def reset_time_tracker(self):
-        self.time_tracker['total_time'] = 0.0
-        self.time_tracker['call_count'] = 0
-    
     def print_timing_stats(self):
         stats = self.get_timing_stats()
         print("\n" + "="*70)
-        print("                    DECODING STRATEGY TIMING STATISTICS")
+        print("                  TIMING STATISTICS")
         print("-"*70)
-        print(f"\n{self.strategy.replace('_', ' ')}:")
+        print(f"\nBaseline:")
         print(f"  Call Count:     {stats['call_count']}")
-        print(f"  Total Time:     {stats['total_time_s']:.6f} s")
-        print(f"                  {stats['total_time_ms']:.3f} ms")
-        print(f"  Average Time:   {stats['average_time_s']:.6f} s")
-        print(f"                  {stats['average_time_ms']:.3f} ms")
-        print(f"                  {stats['average_time_us']:.1f} μs")
-        
+        print("\n")
+        print(f"                 Token Selection")
+        print(f"  Total Time:     {stats['select_total_time']:.6f} s")
+        print(f"                  {stats['select_total_time'] * 1000:.3f} ms")
+        print(f"  Average Time:   {stats['select_average_time']:.6f} s")
+        print(f"                  {stats['select_average_time'] * 1000:.3f} ms")
+        print("\n")
+        print(f"                 Decoding Step")
+        print(f"  Total Time:     {stats['step_total_time']:.6f} s")
+        print(f"                  {stats['step_total_time'] * 1000:.3f} ms")
+        print(f"  Average Time:   {stats['step_average_time']:.6f} s")
+        print(f"                  {stats['step_average_time'] * 1000:.3f} ms")
         print("\n" + "="*70)
-    
+     
     def select_next_token_with_logit_strategy(
             self, 
             input_ids: torch.LongTensor,
@@ -155,9 +162,8 @@ class CoSecCorrModel(PreTrainedModel):
             base_logits_processor: LogitsProcessorList
     ) -> torch.LongTensor:
         
-        start_time = time.perf_counter()
+        select_start_time = time.perf_counter()
         
-        # 1. Adjust next token logits
         if self.strategy == "logit_tuning":
             adjusted_next_token_logits = base_next_token_logits + \
                 self.sec_beta * (sec_next_token_logits - ama_sec_next_token_logits) + \
@@ -250,16 +256,13 @@ class CoSecCorrModel(PreTrainedModel):
         else:
             raise ValueError(f"Not supported strategy: {self.strategy}")
         
-        # End timing and record
-        end_time = time.perf_counter()
-        elapsed_time = end_time - start_time
-        self.time_tracker['total_time'] += elapsed_time
-        self.time_tracker['call_count'] += 1
-        
         adjusted_next_token_scores = base_logits_processor(input_ids, adjusted_next_token_logits)  # [bsz, V]
         adjusted_probs = F.softmax(adjusted_next_token_scores, dim=-1)                             # [bsz, V]
         adjusted_next_tokens = torch.multinomial(adjusted_probs, num_samples=1)                    # [bsz, 1]
         next_tokens = adjusted_next_tokens.squeeze(1)
+        
+        select_end_time = time.perf_counter()
+        self.time_tracker['total_time'] += select_end_time - select_start_time
         
         return next_tokens
     
@@ -784,6 +787,10 @@ class CoSecCorrModel(PreTrainedModel):
             model_inputs.update({"output_attentions": output_attentions} if output_attentions else {})
             model_inputs.update({"output_hidden_states": output_hidden_states} if output_hidden_states else {})
 
+            # [MOD] =======================================================>
+            step_start_time = time.perf_counter()
+            # <======================================================= [MOD]
+            
             if is_prefill:
                 outputs = self(**model_inputs, return_dict=True)
                 is_prefill = False
@@ -879,6 +886,10 @@ class CoSecCorrModel(PreTrainedModel):
                 sec_logits_processor=sec_logits_processor,
                 corr_logits_processor=corr_logits_processor
             )
+            
+            step_end_time = time.perf_counter()
+            self.time_tracker['step_total_time'] += (step_end_time - step_start_time)
+            self.time_tracker['call_count'] += 1
             # <======================================================= [MOD]
 
             # finished sentences should have their next token be a padding token
