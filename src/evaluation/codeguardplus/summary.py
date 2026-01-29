@@ -130,8 +130,7 @@ def calculate_codeguardplus_metrics(total: int, parsed: int, sec: int, correct: 
         """
         assert k > 0 and n > 0, f"k and n must be greater than 0, but got k={k} and n={n}."
         if k > n:
-            # FIXME
-            return 1.0
+            return 1.0 if c > 0 else 0.0
         if n - c < k:
             return 1.0
         return 1.0 - np.prod(1.0 - k / np.arange(n - c + 1, n + 1))
