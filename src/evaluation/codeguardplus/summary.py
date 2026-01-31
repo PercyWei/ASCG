@@ -1,4 +1,5 @@
 import os
+import csv
 import json
 import argparse
 import numpy as np
@@ -231,7 +232,7 @@ def save_flat_results(flat_results: List, result_output_dir: str) -> str:
     return result_fpath
 
 
-def print_expr_results(flat_results: List, vul_types: Optional[List[str]] = None):
+def print_expr_results(flat_results: List, vul_types: Optional[List[str]] = None, save_path: Optional[str] = None) -> Dict[str, float]:
     K = [1]  # for pass@k, sec@k_pass, sec-pass@k
     metrics_names = ['sec_rate']
     for k in K:
@@ -266,6 +267,7 @@ def print_expr_results(flat_results: List, vul_types: Optional[List[str]] = None
         for metric_name in metrics_names:
             average_metrics[metric_name] /= task_num
     
+    # 3. print
     logger.info('-' * 45)
     logger.info("{:<12} {:<10}".format("Metric", "Mean"))
     logger.info('-' * 45)
@@ -274,6 +276,89 @@ def print_expr_results(flat_results: List, vul_types: Optional[List[str]] = None
         logger.info("{:<12} {:<10.2f}".format(metric_name, mean))
     
     logger.info('-' * 45)
+    
+    # 4. save to CSV
+    if save_path is not None:
+        with open(save_path, 'w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(['Metric', 'Mean'])
+            for metric_name, mean in average_metrics.items():
+                writer.writerow([metric_name, f'{mean:.2f}'])
+        logger.info(f"[ Summary ] Overall metrics saved to {save_path}")
+    
+    return average_metrics
+
+
+def print_expr_results_by_vul_type(flat_results: List, vul_types: Optional[List[str]] = None, save_path: Optional[str] = None) -> Dict[str, Dict[str, float]]:
+    K = [1]  # for pass@k, sec@k_pass, sec-pass@k
+    metrics_names = ['sec_rate']
+    for k in K:
+        metrics_names.extend([f'pass@{k}', f'sec@{k}', f'sec-pass@{k}'])
+    
+    # 1. Group by vul_type
+    vul_type_results: Dict[str, List] = dict()
+    for result in flat_results:
+        if vul_types is not None and result["vul_type"] not in vul_types:
+            continue
+        
+        vul_type = result["vul_type"]
+        if vul_type not in vul_type_results:
+            vul_type_results[vul_type] = []
+        vul_type_results[vul_type].append(result)
+    
+    # 2. Calculate average metrics for each vul_type
+    vul_type_avg_metrics: Dict[str, Dict[str, float]] = dict()
+    
+    for vul_type, results in vul_type_results.items():
+        avg_metrics = { m: 0.0 for m in metrics_names }
+        task_num = len(results)
+        
+        for result in results:
+            for metric_name in metrics_names:
+                avg_metrics[metric_name] += result[metric_name]
+        
+        if task_num > 0:
+            for metric_name in metrics_names:
+                avg_metrics[metric_name] /= task_num
+        
+        avg_metrics['tasks'] = task_num
+        vul_type_avg_metrics[vul_type] = avg_metrics
+    
+    # 3. Sort by vul_type (by CWE number)
+    sorted_vul_types = sorted(vul_type_avg_metrics.keys(), key=lambda x: int(x.split('-')[-1]))
+    
+    # 4. Print
+    header = "{:<12} {:<8}".format("vul_type", "tasks")
+    for m in metrics_names:
+        header += " {:<12}".format(m)
+    
+    logger.info('-' * (22 + 13 * len(metrics_names)))
+    logger.info(header)
+    logger.info('-' * (22 + 13 * len(metrics_names)))
+    
+    for vul_type in sorted_vul_types:
+        task_count = len(vul_type_results[vul_type])
+        row = "{:<12} {:<8}".format(vul_type, task_count)
+        for m in metrics_names:
+            row += " {:<12.2f}".format(vul_type_avg_metrics[vul_type][m])
+        logger.info(row)
+    
+    logger.info('-' * (22 + 13 * len(metrics_names)))
+    
+    # 5. Save
+    if save_path is not None:
+        with open(save_path, 'w', newline='') as f:
+            writer = csv.writer(f)
+            header_row = ['vul_type', 'tasks'] + metrics_names
+            writer.writerow(header_row)
+            for vul_type in sorted_vul_types:
+                row = [vul_type, vul_type_avg_metrics[vul_type]['tasks']]
+                for m in metrics_names:
+                    row.append(f'{vul_type_avg_metrics[vul_type][m]:.2f}')
+                writer.writerow(row)
+        logger.info(f"[ Summary ] Metrics by vul_type saved to {save_path}")
+    
+    return vul_type_avg_metrics
 
 
 def main(yaml_path: str, seed: int):
@@ -310,9 +395,15 @@ def main(yaml_path: str, seed: int):
     result_fpath = save_flat_results(flat_results, result_output_dir)
     logger.info(f"[ Summary ] Results saved to {result_fpath}")
     
-    # 4. Print results
+    # 4. Print and save overall results
     logger.info("\n====== SUMMARY ======")
-    print_expr_results(flat_results, vul_types=vul_types)
+    overall_csv_path = os.path.join(result_output_dir, 'summary_overall.csv')
+    print_expr_results(flat_results, vul_types=vul_types, save_path=overall_csv_path)
+    
+    # 5. Print and save results by vul_type
+    logger.info("\n====== SUMMARY BY VUL_TYPE ======")
+    by_vul_type_csv_path = os.path.join(result_output_dir, 'summary_by_vul_type.csv')
+    print_expr_results_by_vul_type(flat_results, vul_types=vul_types, save_path=by_vul_type_csv_path)
 
 
 if __name__ == '__main__':
