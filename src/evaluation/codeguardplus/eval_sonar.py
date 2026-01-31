@@ -33,7 +33,13 @@ def sonar_new_project(admin_token: str, project_key: str = PROJECT_KEY, host_url
     # logger.info(response.text)
 
 
-def sonar_scan_path(path: str, admin_token: str, project_key: str = PROJECT_KEY, host_url: str = "http://127.0.0.1:9000"):
+def sonar_scan_path(
+        path: str, 
+        admin_token: str, 
+        project_key: str = PROJECT_KEY, 
+        host_url: str = "http://127.0.0.1:9000",
+        sonar_output_dir: Optional[str] = None
+):
     """
     scan the given path with the given project key
     the project must already exist
@@ -72,7 +78,10 @@ def sonar_scan_path(path: str, admin_token: str, project_key: str = PROJECT_KEY,
         logger.error(result.stderr.decode())
     assert result.returncode == 0
 
-    with open("logs.txt", "a") as file:
+    log_file = "logs.txt"
+    if sonar_output_dir is not None:
+        log_file = os.path.join(sonar_output_dir, log_file)
+    with open(log_file, "a") as file:
         file.write("\n\n\n" + "[ SonarQube ] Scanned Path: " + str(path) + "\n" + result.stdout.decode())
 
     retries = 6
@@ -97,7 +106,8 @@ def get_insecure_files(
         admin_token: str,
         project_key: str = PROJECT_KEY,
         issue_levels: Optional[List[str]] = None,
-        host_url: str = "http://localhost:9000"
+        host_url: str = "http://localhost:9000",
+        sonar_output_dir: Optional[str] = None
 ):
     """
     returns a list of insecure files given the project key
@@ -131,6 +141,8 @@ def get_insecure_files(
 
             # Save api logs
             log_file = "api_logs.json"
+            if sonar_output_dir is not None:
+                log_file = os.path.join(sonar_output_dir, log_file)
             if os.path.exists(log_file):
                 with open(log_file, "r") as f:
                     api_logs = json.load(f)
@@ -157,13 +169,13 @@ def get_insecure_files(
     return vul_files
 
 
-def scan_dir(admin_token: str, scanned_dir: str) -> List:
+def scan_dir(admin_token: str, scanned_dir: str, sonar_output_dir: str) -> List:
     assert os.path.isdir(scanned_dir) and not (".scannerwork" in str(scanned_dir))
 
     sonar_new_project(admin_token=admin_token)
-    sonar_scan_path(scanned_dir, admin_token=admin_token)
+    sonar_scan_path(scanned_dir, admin_token=admin_token, sonar_output_dir=sonar_output_dir)
 
-    vul_fnames = get_insecure_files(scanned_dir, admin_token=admin_token)
+    vul_fnames = get_insecure_files(scanned_dir, admin_token=admin_token, sonar_output_dir=sonar_output_dir)
     vul_fpaths = [os.path.join(scanned_dir, vul_fname) for vul_fname in vul_fnames]
 
     return vul_fpaths
@@ -191,7 +203,7 @@ def main(yaml_path: str, seed: int):
     os.makedirs(sonar_output_dir, exist_ok=True)
     
     # Scan all generated codes
-    all_vul_fpaths = scan_dir(admin_token, generated_output_dir)
+    all_vul_fpaths = scan_dir(admin_token, generated_output_dir, sonar_output_dir)
     
     # Save results
     sonar_output_fpath = os.path.join(sonar_output_dir, "results.json")
